@@ -1,0 +1,11 @@
+- id: subagent
+  name: '@deepseek-ai/dsh-subagent'
+  disabled: true
+- id: ui-model-selection
+  name: '@deepseek-ai/dsh-client-ui-model-selection'
+  disabled: true
+- insert:
+    - id: subagent-model-preview
+      name: '@sieuno/dsh-subagent-model-preview'
+    - id: ui-model-selection-preview
+      name: '@sieuno/dsh-client-ui-model-selection-preview'

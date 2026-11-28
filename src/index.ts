@@ -1,4 +1,8 @@
-import { Service, type Context, type Fiber } from '@deepseek-ai/cordis'
+import { type Context, type Fiber } from '@deepseek-ai/cordis'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import { RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import { CreationPolicy } from './creation-policy.ts'
+import { creationRemote } from './creation-remote.ts'
 import * as delegation from '@deepseek-ai/dsh-tool-subagent'
 import * as control from '@deepseek-ai/dsh-tool-subagent-control'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
@@ -8,19 +12,27 @@ import { MessagePolicy } from './messages.ts'
 import { nativeToolContext } from './native-tools.ts'
 import { assertNativeHost } from './host.ts'
 
+declare module '@deepseek-ai/dsh-typert-protocol' {
+  interface RemoteErrorDetailsMap { 'native-collab/owner-required': Record<string, never> }
+}
+
 declare module '@deepseek-ai/cordis' {
   interface Context { collabEnhancements: { readonly enabled: boolean } }
 }
 
 /** Preferences and scoped adapters over the installed official tools. Owns no Agents or Team state. */
-export default class NativeCollab extends Service {
+export default class NativeCollab extends TypertRemoteService {
   static Config = Config
   static inject: string[] = []
   readonly enabled = true
+  private readonly creation: CreationPolicy
 
   constructor(ctx: Context, config: PreferencesConfig) {
     super(ctx, 'collabEnhancements')
     assertNativeHost()
+    this.creation = new CreationPolicy(ctx)
+    const creation = this.creation
+    ctx.inject(['typert'], scope => { scope.typert.remotes.register(creationRemote()) })
     const current = () => preferences(config)
     current()
     const messages = new MessagePolicy(ctx, current)
@@ -41,21 +53,42 @@ export default class NativeCollab extends Service {
       const callback = fiber?.runtime?.callback
       if (!fiber || callback !== delegation.apply && callback !== control.apply) return raw
       const value = raw !== null && typeof raw === 'object' ? raw as Record<string, unknown> : {}
-      if (callback === delegation.apply
-        && !((value.provider === 'spawn' && (value.toolName === undefined || value.toolName === 'subagent'))
-          || value.provider === 'fork' && value.toolName === 'subagent_fork')) return raw
+      const spawn = callback === delegation.apply && value.provider === 'spawn'
+        && (value.toolName === undefined || value.toolName === 'subagent')
+      const fork = callback === delegation.apply && value.provider === 'fork' && value.toolName === 'subagent_fork'
       if (!adapted.has(fiber)) {
-        let dispose: (() => void) | undefined
-        dispose = nativeToolContext(fiber.ctx, callback === delegation.apply ? 'delegation' : 'control', current, messages,
-          callback === control.apply || value.provider === 'spawn', waitToolUpdates, () => {
-            adapted.delete(fiber)
-            if (dispose) contexts.delete(dispose)
-          })
+        const release = () => { adapted.delete(fiber); contexts.delete(dispose) }
+        const restore = callback === delegation.apply ? creation.protectDelegation(fiber.ctx) : undefined
+        let adapt: (() => void) | undefined
+        const dispose = () => { restore?.(); adapt?.(); release() }
+        try {
+          if (spawn || fork || callback === control.apply) {
+            adapt = nativeToolContext(fiber.ctx, callback === delegation.apply ? 'delegation' : 'control', current, messages,
+              callback === control.apply || spawn, waitToolUpdates, release)
+          } else {
+            fiber.ctx.effect(() => release, 'nativeCollab.delegationAdmission()')
+          }
+        } catch (error) { restore?.(); throw error }
         contexts.add(dispose)
         adapted.add(fiber)
       }
-      return callback === delegation.apply && value.provider === 'spawn'
-        ? { ...value, modelSelection: true, modelDiscovery: true } : raw
+      return spawn ? { ...value, modelSelection: true, modelDiscovery: true } : raw
     }, { global: true, prepend: true })
+  }
+
+  readCreationPolicy(sessionId: SessionId, signal: AbortSignal) {
+    this.assertOwner()
+    return this.creation.read(sessionId, signal)
+  }
+
+  setCreationPolicy(sessionId: SessionId, blocked: boolean, signal: AbortSignal) {
+    this.assertOwner()
+    return this.creation.set(sessionId, blocked, signal)
+  }
+
+  private assertOwner() {
+    if (this.ctx.invocation?.peer.principal.kind !== 'owner') {
+      throw new RemoteError('native-collab/owner-required', 'Subagent creation policy is available only to the user', {})
+    }
   }
 }

@@ -68,27 +68,51 @@ async function bench(t, { writable = true, reject = false, config = {} } = {}) {
     if (name === '@deepseek-ai/dsh-client-ui-primitives') return primitives
     throw new Error(`Unexpected client dependency: ${name}`)
   })
-  let withdraw
+  let withdraw, contribution
+  const headers = new Map(), calls = []
+  const owner = native.ctx.extend({ invocation: { peer: { principal: { kind: 'owner' } } } }).get('collabEnhancements')
   client.apply({
-    effect(effect) { const off = effect(); effects.push(off); return off },
+    effect(effect) {
+      const value = effect()
+      if (value?.next) {
+        const children = [...value]
+        const off = async () => { for (const stop of children.reverse()) await stop() }
+        return off
+      }
+      effects.push(value); return value
+    },
     locale: { register(_namespace, value) { dictionaries = value; return () => {} } },
+    remote: {
+      async $mount(value) { contribution = value; return () => { contribution = undefined } },
+      collabEnhancements: {
+        async readCreationPolicy(...args) { calls.push(args); return { ok: true, value: await owner.readCreationPolicy(...args) } },
+        async setCreationPolicy(...args) { calls.push(args); return { ok: true, value: await owner.setCreationPolicy(...args) } },
+      },
+    },
     configForms: {
       get(ns) { assert.equal(ns, 'dsh-native-collab-ui'); return scope },
       whileServed(namespaces, mount) { assert.deepEqual(Array.from(namespaces), ['dsh-native-collab-ui']); withdraw = mount(); return () => withdraw() },
     },
     slots: {
-      inject(name, mount) { assert.equal(name, 'plugins.bundle.config'); return mount() },
-      register(options, component) { registration = { options, component }; return () => { registration = undefined } },
+      inject(_name, mount) { return mount() },
+      register(options, component) {
+        if (options.name !== 'plugins.bundle.config') {
+          headers.set(options.name, { options, component }); return () => { headers.delete(options.name) }
+        }
+        assert.equal(options.name, 'plugins.bundle.config')
+        registration = { options, component }; return () => { registration = undefined }
+      },
     },
   })
-  t.after(() => { for (const off of effects.reverse()) off() })
+  t.after(async () => { for (const off of effects.reverse()) await (await off)() })
+  await settled()
   const face = registration.options.inject()
   const props = (language = 'zh') => ({ ...face, view: 'page', t: key => {
     assert.ok(Object.hasOwn(dictionaries[language], key), `Missing locale key: ${key}`)
     return dictionaries[language][key]
   }, useNativeCollabForm: select => select(face.hooks.nativeCollabForm.getSnapshot()) })
   const controls = () => registration.component(props()).props.children[0].props.children
-  return { native, face, writes, controls, dictionaries, scope,
+  return { native, face, writes, controls, dictionaries, scope, headers, contribution, calls,
     advanceRevision() { revision++; for (const listener of listeners) listener() },
     flushNumber: async () => {
       for (const [id, callback] of timers) { timers.delete(id); void callback() }
@@ -102,6 +126,28 @@ async function bench(t, { writable = true, reject = false, config = {} } = {}) {
 }
 
 const settled = () => new Promise(resolve => setImmediate(resolve))
+
+test('conversation header actions read and change the target session through the shared Remote', async t => {
+  const b = await bench(t)
+  assert.deepEqual([...b.headers.keys()], ['conversation.session.header.utilities', 'conversation.hero.options'])
+  const [header, hero] = b.headers.values()
+  assert.equal(header.options.id, 'native-collab-creation')
+  assert.equal(header.options.locale, 'nativeCollab.settings')
+  assert.equal(hero.component, header.component)
+  const actions = header.options.inject()
+  const rendered = header.component({ ...actions, sessionId: 'lead', t: key => b.dictionaries.zh[key] })
+  assert.equal(rendered.key, 'lead')
+  const signal = new AbortController().signal
+  assert.deepEqual(await actions.readCreation('lead', signal), { blocked: false, inherited: false })
+  assert.deepEqual(await actions.setCreation('lead', true), { blocked: true, inherited: false })
+  assert.deepEqual(await actions.readCreation('child', signal), { blocked: false, inherited: true })
+  assert.deepEqual(await actions.readCreation('other', signal), { blocked: false, inherited: false })
+  assert.deepEqual(b.calls, [['lead', signal], ['lead', true], ['child', signal], ['other', signal]])
+  const [read, write] = b.contribution.descriptors
+  assert.equal(read.parameters[0].codec.create().parse('lead'), 'lead')
+  assert.throws(() => read.parameters[0].codec.create().parse(''))
+  assert.throws(() => write.parameters[1].codec.create().parse('true'))
+})
 
 test('bundle settings default to the official model policy and keep the wait tool enabled', async t => {
   const b = await bench(t)

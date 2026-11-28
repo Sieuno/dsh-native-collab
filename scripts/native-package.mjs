@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 
 export async function validatePackage() {
   const pkg = JSON.parse(await readFile('package.json', 'utf8'))
-  const peers = ['cordis','schemastery', ...['agent','llm','session','session-projection','subagent','tool-subagent','tool-subagent-control','system-prompt','tools','settings'].map(name => `dsh-${name}`)].map(name => `@deepseek-ai/${name}`)
+  const peers = ['cordis','schemastery', ...['agent','llm','session','session-projection','session-query','subagent','tool-subagent','tool-subagent-control','system-prompt','tools','typert-protocol','settings'].map(name => `dsh-${name}`)].map(name => `@deepseek-ai/${name}`)
   if (JSON.stringify(Object.keys(pkg.peerDependencies).sort()) !== JSON.stringify(peers.sort())) throw new Error('Required host peer inventory differs')
   const files = ['dist/native/*.js','dist/client.js','locale/*.json','locale/settings.*.md','icons/subagent.svg','cordis.patch.yml','README.md','README.en.md','LICENSE','UPSTREAM.md','THIRD_PARTY_NOTICES.md','CHANGELOG.md','CONTRIBUTING.md','TESTING.md','docs/INSTALL*.md','docs/FAQ*.md']
   if (JSON.stringify([...pkg.files].sort()) !== JSON.stringify(files.sort())) throw new Error('Publish whitelist differs')
@@ -17,7 +17,7 @@ export async function validatePackage() {
   }
   if (Object.keys(pkg.exports).some(key => /agent-team|subagent|fallback/.test(key))) throw new Error('Retired runtime exports remain')
   if (pkg.exports['./client'] !== './dist/client.js' || pkg.dsh.client?.platform !== 'web'
-    || JSON.stringify(pkg.dsh.client.inject) !== JSON.stringify(['@deepseek-ai/dsh-client-locale','@deepseek-ai/dsh-client-ui-settings','@deepseek-ai/dsh-client-ui-plugin-manager','@deepseek-ai/dsh-client-ui-primitives'])) throw new Error('Settings client declarations differ')
+    || JSON.stringify(pkg.dsh.client.inject) !== JSON.stringify(['@deepseek-ai/dsh-api-remotes','@deepseek-ai/dsh-client-locale','@deepseek-ai/dsh-client-ui-conversation','@deepseek-ai/dsh-client-ui-settings','@deepseek-ai/dsh-client-ui-plugin-manager','@deepseek-ai/dsh-client-ui-primitives'])) throw new Error('Client declarations differ')
   if (pkg.dsh.bundle?.patch !== './cordis.patch.yml') throw new Error('Missing bundle patch')
   for (const filename of Object.values(pkg.exports).filter(value => !value.includes('*'))) await access(filename)
   const sources = (await readdir('src')).filter(name => name.endsWith('.ts'))

@@ -45,22 +45,21 @@ const previewRemoteFactory = (${factory});
 function previewAddress(sessions, sessionId) {
   return sessions.binding(sessionId)?.session.getSnapshot().subagent?.address ?? sessions.subagentAddress(sessionId);
 }
-function previewCanSelect(ctx, sessionId) {
-  const address = previewAddress(ctx.sessions, sessionId);
+function previewCanSelect(sessions, sessionId, preview) {
+  const address = previewAddress(sessions, sessionId);
   if (address === undefined) return true;
-  const snapshot = ctx.sessions.binding(sessionId)?.session.getSnapshot();
+  const snapshot = sessions.binding(sessionId)?.session.getSnapshot();
   return address.mode === 'continuable' && address.childSessionId === sessionId
     && snapshot?.openState === 'open' && !snapshot.removed
-    && typeof ctx.remote.subagentModelPreview?.selectModel === 'function'
-    && typeof ctx.remote.subagentModelPreview?.readModel === 'function';
+    && preview.transport !== undefined;
 }
-function previewChildState(ctx, binding) {
+function previewChildState(ctx, binding, preview) {
   const { sessionId, session } = binding;
   const key = 'modelSelection';
   let authoritative, pending, epoch = 0, wasAvailable = false;
   const validSeq = seq => Number.isSafeInteger(seq) && seq >= -1;
   const isChild = () => previewAddress(ctx.sessions, sessionId) !== undefined;
-  const available = () => isChild() && previewCanSelect(ctx, sessionId);
+  const available = () => isChild() && previewCanSelect(ctx.sessions, sessionId, preview);
   function accept(seq, selection) {
     if (validSeq(seq) && selection !== undefined && (!authoritative || seq >= authoritative.seq)) {
       authoritative = { seq, selection };
@@ -95,7 +94,7 @@ function previewChildState(ctx, binding) {
       operation.promise = Promise.resolve().then(async () => {
         try {
           if (operation.abort.signal.aborted || !available()) return;
-          const result = await ctx.remote.subagentModelPreview.readModel({ childSessionId: sessionId }, operation.abort.signal);
+          const result = await preview.transport.readModel({ childSessionId: sessionId }, operation.abort.signal);
           if (pending !== operation || !available() || !result.ok) return;
           if (accept(result.value.asOfSeq, result.value.selection)) notify();
         } catch {
@@ -128,13 +127,13 @@ function previewChildState(ctx, binding) {
 function previewUnavailable() {
   return { ok: false, error: { code: 'session/agent-busy', message: 'model selection is unavailable for this subagent session', details: {} } };
 }
-function previewSelectionRemote(ctx, sessionId) {
+function previewSelectionRemote(ctx, sessionId, preview) {
   return { async selectModel(request, signal) {
     if (previewAddress(ctx.sessions, sessionId) === undefined) return ctx.remote.session.selectModel(request);
-    if (!previewCanSelect(ctx, sessionId)) return previewUnavailable();
+    if (!previewCanSelect(ctx.sessions, sessionId, preview)) return previewUnavailable();
     const { provider, model, reasoningEffort } = request;
     try {
-      return await ctx.remote.subagentModelPreview.selectModel({ childSessionId: sessionId, provider, model,
+      return await preview.transport.selectModel({ childSessionId: sessionId, provider, model,
         ...(reasoningEffort === undefined ? {} : { reasoningEffort }) }, signal);
     } catch (error) {
       return { ok: false, error: { code: 'gateway/internal', message: String(error), details: {} } };
@@ -142,25 +141,46 @@ function previewSelectionRemote(ctx, sessionId) {
   } };
 }
 async function apply(ctx) {
-  let unmount;
+  const preview = { transport: undefined };
+  let unmount, grant;
+  const disposePreview = async () => {
+    preview.transport = undefined;
+    try { await grant?.dispose(); } finally { await unmount?.(); }
+  };
   try {
     unmount = await ctx.remote.$mount(previewRemoteFactory());
+    grant = ctx.inject(['remote.subagentModelPreview'], scope => {
+      scope.effect(() => {
+        // A Cordis grant belongs to this scope, not to the picker or its React render.
+        preview.transport = {
+          readModel: (...args) => scope.remote.subagentModelPreview.readModel(...args),
+          selectModel: (...args) => scope.remote.subagentModelPreview.selectModel(...args),
+        };
+        return () => { preview.transport = undefined; };
+      });
+    });
+    await grant;
   } catch (error) {
     // A missing preview namespace must not take the ordinary picker down with it.
+    await disposePreview();
+    grant = undefined;
+    unmount = undefined;
     console.warn('subagent model preview: could not mount the child Remote', error);
   }
   try {
-    applyModelSelection(ctx);
+    applyModelSelection(ctx, preview);
   } catch (error) {
-    await unmount?.();
+    await disposePreview();
     throw error;
   }
-  return unmount;
+  return unmount === undefined ? undefined : disposePreview;
 }
-function applyModelSelection(ctx){`)
+function applyModelSelection(ctx,preview){`)
+  patch('ctx.plugin(ModelDirectoryResolver);', 'ctx.plugin(class extends ModelDirectoryResolver { constructor(scope){super(scope,preview)} });')
+  patch('constructor(ctx){super(ctx,`modelDirectories`);', 'constructor(ctx,preview){super(ctx,`modelDirectories`);this.preview=preview;')
 
   patch('const directory=new ModelDirectory(this.ctx.remote.session,sessionId,()=>sessions.subagentAddress(sessionId)===void 0,this.catalog,binding.session.projections.faceOf(`modelSelection`),()=>binding.session.getSnapshot().blank,(name,attributes)=>this.ctx.get(`productAnalytics`)?.track(name,attributes));',
-    'const directory=new ModelDirectory(previewSelectionRemote(this.ctx,sessionId),sessionId,()=>previewCanSelect(this.ctx,sessionId),this.catalog,binding.session.projections.faceOf(`modelSelection`),()=>binding.session.getSnapshot().blank,(name,attributes)=>this.ctx.get(`productAnalytics`)?.track(name,attributes),previewChildState(this.ctx,binding));')
+    'const directory=new ModelDirectory(previewSelectionRemote(this.ctx,sessionId,this.preview),sessionId,()=>previewCanSelect(sessions,sessionId,this.preview),this.catalog,binding.session.projections.faceOf(`modelSelection`),()=>binding.session.getSnapshot().blank,(name,attributes)=>this.ctx.get(`productAnalytics`)?.track(name,attributes),previewChildState(this.ctx,binding,this.preview));')
   patch('constructor(sessions,sessionId,available,catalog,projected,isBlank,track){this.sessions=sessions;',
     'constructor(sessions,sessionId,available,catalog,projected,isBlank,track,childState){this.childState=childState;this.sessions=sessions;')
   patch('this.syncInputs()}async load(){this.assertAvailable();await this.catalog.load();',
@@ -183,11 +203,11 @@ function applyModelSelection(ctx){`)
   // Keep both stock controls; the composer subscribes to the existing Session observable
   // so an address initially recorded as unknown can become continuable when history opens.
   patch('available:session=>sessions.subagentAddress(session.sessionId)===void 0',
-    'available:session=>previewCanSelect(scope,session.sessionId)')
+    'available:session=>previewCanSelect(sessions,session.sessionId,preview)')
   patch('if(sessions.subagentAddress(session.sessionId)!==void 0)throw new Error(`model selection is unavailable for addressed subagent sessions`);',
-    'if(!previewCanSelect(scope,session.sessionId))throw new Error(`model selection is unavailable for this subagent session`);', 2)
+    'if(!previewCanSelect(sessions,session.sessionId,preview))throw new Error(`model selection is unavailable for this subagent session`);', 2)
   patch('const available=sessions.subagentAddress(sessionId)===void 0;return{available,directory:directory.store,load:()=>{if(available)directory.load().catch(()=>{})},resolveText:text=>ctx.locale.resolveText(text),select:selection=>available?directory.select(selection):Promise.resolve(void 0)',
-    'const available=()=>previewCanSelect(scope,sessionId);const session=sessions.binding(sessionId).session;return{available:{getSnapshot:available,subscribe:listener=>session.subscribe(listener)},directory:directory.store,load:()=>{if(available())directory.load().catch(()=>{})},resolveText:text=>ctx.locale.resolveText(text),select:selection=>available()?directory.select(selection):Promise.resolve(void 0)')
+    'const available=()=>previewCanSelect(sessions,sessionId,preview);const session=sessions.binding(sessionId).session;return{available:{getSnapshot:available,subscribe:listener=>session.subscribe(listener)},directory:directory.store,load:()=>{if(available())directory.load().catch(()=>{})},resolveText:text=>ctx.locale.resolveText(text),select:selection=>available()?directory.select(selection):Promise.resolve(void 0)')
   patch('function ModelSelect({locked,available,directory,load,select,resolveText,t,renderSlot}){const state=',
     'function ModelSelect({locked,available:previewAvailability,directory,load,select,resolveText,t,renderSlot}){const available=(0,react.useSyncExternalStore)(previewAvailability.subscribe,previewAvailability.getSnapshot);const state=')
 

@@ -51,15 +51,16 @@ function snapshot(initial) {
   }
 }
 
-function clientFixture(code, { mountFailure = false, childResult, readResult } = {}) {
+function clientFixture(code, { mountFailure = false, grantFailure = false, childResult, readResult } = {}) {
   const registrations = [], calls = [], mount = [], notices = [], styles = [], sessionDisposers = []
   const namespaces = new Map(), bindings = new Map(), handlers = new Map()
+  let mounted
   const remote = {
     $on() {},
     async $mount(contribution) {
       mount.push(contribution)
       if (mountFailure) throw new Error('could not mount')
-      this.subagentModelPreview = {
+      mounted = {
         selectModel: async (request, signal) => {
           calls.push({ kind: 'child', request, signal })
           return typeof childResult === 'function' ? childResult(request, signal) : childResult ?? {
@@ -73,7 +74,7 @@ function clientFixture(code, { mountFailure = false, childResult, readResult } =
           }
         },
       }
-      return async () => { delete this.subagentModelPreview; mount.push('unmounted') }
+      return async () => { mounted = undefined; mount.push('unmounted') }
     },
     session: {
       modelCatalog: async () => {
@@ -93,8 +94,17 @@ function clientFixture(code, { mountFailure = false, childResult, readResult } =
   }
   const scope = { effect: callback => { sessionDisposers.push(callback()) } }
   const modelSlot = 'conversation.input.model'
+  const scopedRemote = grants => new Proxy(remote, {
+    get(target, key) {
+      if (key !== 'subagentModelPreview') return Reflect.get(target, key)
+      if (!grants.includes('remote.subagentModelPreview')) {
+        throw new Error('cannot get property "remote.subagentModelPreview" without inject')
+      }
+      return mounted
+    },
+  })
   const ctx = {
-    remote,
+    remote: scopedRemote([]),
     sessions: {
       binding: id => bindings.get(id),
       scope: id => bindings.has(id) ? scope : undefined,
@@ -108,7 +118,20 @@ function clientFixture(code, { mountFailure = false, childResult, readResult } =
     on(name, callback) { handlers.set(name, callback) },
     get: name => namespaces.get(name),
     effect: callback => callback(),
-    inject: (_names, callback) => callback(ctx),
+    inject(grants, callback) {
+      const childGrant = grants.includes('remote.subagentModelPreview')
+      const effects = []
+      if (childGrant) {
+        assert.ok(mounted, 'mount before granting namespace access')
+        mount.push('granted')
+      }
+      const ready = childGrant && grantFailure ? Promise.reject(new Error('could not grant namespace'))
+        : Promise.resolve(callback({ ...ctx, remote: scopedRemote(grants), effect(effect) { effects.push(effect()) } }))
+      return Object.assign(ready, { async dispose() {
+        for (const off of effects.reverse()) await off?.()
+        if (childGrant) mount.push('revoked')
+      } })
+    },
     plugin: Service => new Service(ctx),
   }
   namespaces.set('commandUi', { register: spec => registrations.push({ kind: 'command', spec }) })
@@ -229,7 +252,7 @@ test('stock composer and /model route only eligible children through the preview
   assert.equal(fixture.calls.filter(call => call.kind === 'catalog').length, 1, 'both surfaces use one native catalog')
   assert.equal(await seat.inject('one-shot').select(nextSelection), undefined)
   await unload()
-  assert.equal(fixture.mount.at(-1), 'unmounted')
+  assert.deepEqual(fixture.mount.slice(1), ['granted', 'revoked', 'unmounted'])
   assert.equal(model('child'), false)
   assert.equal(model('main'), true)
   for (const dispose of fixture.sessionDisposers) dispose()
@@ -347,17 +370,20 @@ test('a failed cold read is not a null selection and picker activation retries i
 
 test('preserves ordinary selection if preview namespace mount fails; surfaces child Host failures', { skip: skipWithoutFixture }, async () => {
   const code = patchClient(await originalArtifact(), remoteFactory)
-  const unavailable = clientFixture(code, { mountFailure: true })
-  unavailable.add('main')
-  unavailable.add('child', 'continuable')
-  assert.equal(await unavailable.plugin.apply(unavailable.ctx), undefined)
-  assert.equal(unavailable.notices.length, 1)
-  const [, { spec: fallbackSeat }] = unavailable.registrations
-  assert.equal(fallbackSeat.inject('main').available.getSnapshot(), true)
-  assert.equal(fallbackSeat.inject('child').available.getSnapshot(), false)
-  await fallbackSeat.inject('main').select(nextSelection)
-  assert.equal(unavailable.calls.filter(call => call.kind === 'ordinary').length, 1)
-  assert.equal(unavailable.calls.filter(call => call.kind === 'child').length, 0)
+  for (const failure of [{ mountFailure: true }, { grantFailure: true }]) {
+    const unavailable = clientFixture(code, failure)
+    unavailable.add('main')
+    unavailable.add('child', 'continuable')
+    assert.equal(await unavailable.plugin.apply(unavailable.ctx), undefined)
+    assert.equal(unavailable.notices.length, 1)
+    if (failure.grantFailure) assert.deepEqual(unavailable.mount.slice(1), ['granted', 'revoked', 'unmounted'])
+    const [, { spec: fallbackSeat }] = unavailable.registrations
+    assert.equal(fallbackSeat.inject('main').available.getSnapshot(), true)
+    assert.equal(fallbackSeat.inject('child').available.getSnapshot(), false)
+    await fallbackSeat.inject('main').select(nextSelection)
+    assert.equal(unavailable.calls.filter(call => call.kind === 'ordinary').length, 1)
+    assert.equal(unavailable.calls.filter(call => call.kind === 'child').length, 0)
+  }
 
   const errorResult = { ok: false, error: { code: 'session/writer-held', message: 'existing writer', details: {} } }
   const rejected = clientFixture(code, { childResult: errorResult })

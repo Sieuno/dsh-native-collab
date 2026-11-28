@@ -23,7 +23,11 @@ test('startup patch preserves official service names, runtime settings, and pres
 test('CI covers every supported SDK and release waits for the required gates', async () => {
   const checks = parse(await readFile('.github/workflows/checks.yml','utf8'))
   const release = parse(await readFile('.github/workflows/release.yml','utf8'))
-  assert.deepEqual(checks.jobs.native.strategy.matrix.sdk, ['native','native-rc2','native-rc4','native-rc5'])
+  assert.deepEqual(checks.jobs.native.strategy.matrix.sdk, ['native-rc5'])
+  assert.ok(checks.jobs.native.steps.some(step => step.run === 'node scripts/pack-rc5-release.mjs release-assets'))
+  assert.ok(checks.jobs.native.steps.some(step => step.run === 'node --test tests/rc5-release.test.mjs'))
+  assert.ok(checks.jobs.native.steps.some(step => step.run?.includes('tests/subagent-model-preview-client.test.mjs tests/subagent-model-preview-host.test.mjs')))
+  assert.ok(release.jobs.release.steps.some(step => step.run?.includes('node scripts/pack-rc5-release.mjs release-assets') && step.run.includes('node --test tests/rc5-release.test.mjs')))
   assert.ok(checks.jobs.native.steps.some(step => step.run === 'npm run test:sdk'))
   assert.ok(checks.jobs.native.steps.some(step => step.run === 'npm run check:types'))
   assert.equal(checks.jobs.attribution.steps.find(step => step.uses?.startsWith('actions/checkout@')).with['fetch-depth'], 0)

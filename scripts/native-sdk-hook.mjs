@@ -1,7 +1,7 @@
 import { registerHooks, createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-const root = resolve(process.env.DSH_NATIVE_SDK ?? '.github/sdk/native')
+const root = resolve(process.env.DSH_NATIVE_SDK ?? '.github/sdk/native-rc5')
 const require = createRequire(resolve(root, 'package.json'))
 let resolving = false
 registerHooks({

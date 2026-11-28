@@ -38,8 +38,8 @@ jobs:
       - run: npm run validate:package
       - name: 生成 TGZ 和发布说明
         run: |
-          mkdir -p release-assets
-          npm pack --ignore-scripts --pack-destination release-assets
+          node scripts/pack-rc5-release.mjs release-assets
+          node --test tests/rc5-release.test.mjs
           node --input-type=module -e '
           import fs from "node:fs";
           const p = JSON.parse(fs.readFileSync("package.json", "utf8"));
@@ -60,7 +60,7 @@ jobs:
             "安装 / Install:",
             "",
             "```sh",
-            "dsh plugin --profile web add @sieuno/dsh-native-collab",
+            "dsh plugin --profile web add /path/to/sieuno-dsh-native-collab-" + p.version + ".tgz",
             "```",
             "",
             "Windows、macOS、Linux 使用同一个 TGZ，无需另下安装 ZIP。",
@@ -77,7 +77,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" release-assets/*.tgz --clobber
+            gh release upload "$GITHUB_REF_NAME" release-assets/*.tgz
           else
             gh release create "$GITHUB_REF_NAME" --verify-tag --title "DSH Native Collab ${GITHUB_REF_NAME#v}" --notes-file release-notes.md release-assets/*.tgz
           fi

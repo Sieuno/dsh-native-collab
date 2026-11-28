@@ -3,13 +3,10 @@
 使用 Node.js ≥24.9.0。根目录开发依赖通过 npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund 安装。SDK 是独立、精确锁定的开发环境，不进入发布包：
 
 ```sh
-pnpm --dir .github/sdk/native install --frozen-lockfile --ignore-scripts --config.auto-install-peers=true
-pnpm --dir .github/sdk/native-rc2 install --frozen-lockfile --ignore-scripts --config.auto-install-peers=true
-pnpm --dir .github/sdk/native-rc4 install --frozen-lockfile --ignore-scripts --config.auto-install-peers=true
 pnpm --dir .github/sdk/native-rc5 install --frozen-lockfile --ignore-scripts --config.auto-install-peers=true
 ```
 
-默认目录 `native` 对应 rc.3。`native-rc2`、`native-rc4` 与 `native-rc5` 分别对应 rc.2、rc.4 与 rc.5。将 `DSH_NATIVE_SDK` 设为对应的目录路径即可切换，例如 `.github/sdk/native-rc5`。在 PowerShell 中使用 `$env:DSH_NATIVE_SDK` 设置环境变量。
+`0.4.3` 的正式检查只使用精确锁定的 `native-rc5`。其他锁定目录保留作历史回归参考，不代表支持这些 Host。可以用 `DSH_NATIVE_SDK` 指定 rc.5 SDK 的其他安装位置。
 
 ```sh
 npm run build
@@ -18,7 +15,10 @@ npm run validate:package
 npm test
 npm run check:types
 npm run test:sdk
-npm pack --dry-run --ignore-scripts
+# Set DSH_MODEL_PREVIEW_TEST_NPM=1, or DSH_MODEL_PREVIEW_CLIENT_ORIGINAL to the exact published client.js.
+node --import ./scripts/native-sdk-hook.mjs --test tests/subagent-model-preview-client.test.mjs tests/subagent-model-preview-host.test.mjs
+node scripts/pack-rc5-release.mjs release-assets
+node --test tests/rc5-release.test.mjs
 ```
 
 - 构建与 --check：转译、语法检查及提交产物一致性，不证明类型或宿主行为。
@@ -28,4 +28,7 @@ npm pack --dry-run --ignore-scripts
 - test:sdk：native-tools 使用真实官方工具、配置 Loader 和执行器，在服务边界替换外部依赖；native-startup 读取实际插件 patch，验证装配、不加载插件补丁时的原生启动及工具重载；native-host 使用真实 AgentLoop、Subagent、预设、Team、JSONL 持久化和查询服务，以及脚本模型和目录协作者，验证自动完成、冷恢复、唤醒额度和任务归属。它不是完整已安装 Profile 的启停、卸载验收。
 - settings-client 使用所选官方 SDK 发布的表单模型与 React 控件，验证双语静态渲染、经原生 Loader 自动保存设置后对工具调用的影响，以及旧模型设置映射、恢复默认、校验、只读和保存失败。槽位与传输由夹具提供，CSS 未在 Node 中渲染；这不等同于真实浏览器或已安装 Profile 的验收。测试所需 React、表单与状态库仅装在开发 SDK 中，不随插件发货。
 
-没有真实模型 API、桌面/网页交互、原生配置表单浏览器行为或旧版身份转换会话迁移的完整验收。不得将这些检查合称全量 E2E。CI 在四个受支持的 SDK 上分别运行，并配置 Linux 和 Windows；本地结果不代表 CI 已经执行。
+- 子会话选模回归执行真实发布的选择器工厂和固定 Host SDK。覆盖作用域注入、子会话 `/model`、冷写、同步与下一步骤模型切换；客户端夹具不渲染 DOM。
+- 联合 TGZ 使用固定 npm 归档完整性、入口指纹、文件白名单和归一化归档元数据；包检查对比实际 TGZ 与当前运行文件、内嵌的两个组件及许可证，并确认同一打包环境可重复生成相同字节。
+
+CI 在 `rc.5` SDK 的 Linux 和 Windows 上运行。SDK、独立安装、实际 Gateway 和浏览器点击是不同的验收层级；不将其中任一层表述为覆盖商业模型真实 API、所有 GUI 路径或旧身份互转会话迁移。

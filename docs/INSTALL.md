@@ -1,23 +1,25 @@
 # 安装与升级指南
 
 ### 版本与环境要求
-- **DeepSeek Harness**：`0.2.2-rc.2`、`0.2.2-rc.3`、`0.2.2-rc.4` 或 `0.2.2-rc.5`
+- **DeepSeek Harness**：仅 `0.2.2-rc.5`
 - **Node.js**：`≥ 24.9.0`
-- **旧版本兼容说明**：若您使用的 DSH 版本低于 `0.2.2-rc.2`，请继续使用 `0.3.5` 版本插件。
+- **旧版宿主**：`rc.2` 至 `rc.4` 请使用 [GitHub 上的插件 `0.4.2`](https://github.com/Sieuno/dsh-native-collab/releases/tag/v0.4.2)，或从 npm 明确指定 `@sieuno/dsh-native-collab@0.4.2`；更早的版本请参阅 `0.3.5` 的兼容说明。
 
 ---
 
 ### 安装步骤
 
 #### 1. 安装插件
-- **在线安装（推荐）**：
+- **从 GitHub Release 下载 TGZ 安装**：
   ```sh
-  dsh plugin --profile <您的Profile名称> add @sieuno/dsh-native-collab
+  dsh plugin --profile <您的Profile名称> add /path/to/sieuno-dsh-native-collab-0.4.3.tgz
   ```
-- **安装本地离线测试包（.tgz）**：
+- **npm 已同步后，也可按版本安装**：
   ```sh
-  dsh plugin --profile <您的Profile名称> add /path/to/sieuno-dsh-native-collab-0.4.2.tgz
+  dsh plugin --profile <您的Profile名称> add @sieuno/dsh-native-collab@0.4.3
   ```
+
+一个 TGZ 即包含会话新建限制和子会话选模，无需另外安装预览包。
 
 #### 2. 重启 DSH
 安装、启用或禁用插件后，请**完全退出并重启该 Profile 的 DSH 实例**。在浏览器中刷新网页不会重新加载插件后台服务。
@@ -26,6 +28,9 @@
 
 #### 3. 配置与使用
 重启后，进入「插件 → 已安装」，打开本插件的详情页，可设置「子代理模型来源」、「自动唤醒消息上限」与「禁用 Agent 等待工具」。模型来源默认选择「官方默认策略」。修改后自动保存，并对后续工具调用生效。此外，你还可以随时点击任意会话顶栏的「子代理」按钮，临时禁止当前会话新建子代理。
+
+在本地可续跑子会话的原生输入区，点原有模型选择器或使用 `/model` 即可手动切换。一次性及外部子会话不增加入口。
+
 > [!NOTE]
 > 子代理的最大深度、并发数量、Team 模式及任务看板均直接使用官方原生入口，无需在扩展中重复配置。
 

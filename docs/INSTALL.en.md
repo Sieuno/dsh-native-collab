@@ -16,7 +16,7 @@
   ```
 - **From a local test package (.tgz)**:
   ```sh
-  dsh plugin --profile <profile-name> add /path/to/sieuno-dsh-native-collab-0.4.1.tgz
+  dsh plugin --profile <profile-name> add /path/to/sieuno-dsh-native-collab-0.4.2.tgz
   ```
 
 #### 2. Restart DSH

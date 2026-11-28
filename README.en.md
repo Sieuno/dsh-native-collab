@@ -95,7 +95,7 @@ dsh plugin --profile <profile> add @sieuno/dsh-native-collab
 To test a local build, you can also install the `.tgz` package directly:
 
 ```sh
-dsh plugin --profile <profile> add /path/to/sieuno-dsh-native-collab-0.4.1.tgz
+dsh plugin --profile <profile> add /path/to/sieuno-dsh-native-collab-0.4.2.tgz
 ```
 
 ### Activation & Workflow

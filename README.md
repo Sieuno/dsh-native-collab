@@ -95,7 +95,7 @@ dsh plugin --profile <profile> add @sieuno/dsh-native-collab
 如需测试本地构建版本，也可直接指定 `.tgz` 文件安装：
 
 ```sh
-dsh plugin --profile <profile> add /path/to/sieuno-dsh-native-collab-0.4.1.tgz
+dsh plugin --profile <profile> add /path/to/sieuno-dsh-native-collab-0.4.2.tgz
 ```
 
 ### 生效与配置流程

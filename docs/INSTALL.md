@@ -16,7 +16,7 @@
   ```
 - **安装本地离线测试包（.tgz）**：
   ```sh
-  dsh plugin --profile <您的Profile名称> add /path/to/sieuno-dsh-native-collab-0.4.1.tgz
+  dsh plugin --profile <您的Profile名称> add /path/to/sieuno-dsh-native-collab-0.4.2.tgz
   ```
 
 #### 2. 重启 DSH

@@ -1,5 +1,15 @@
 # 更新日志
 
+## 0.4.3
+
+**仅支持 DeepSeek Harness `0.2.2-rc.5`。** 使用 rc.2–rc.4 的用户请继续使用 GitHub 上的 `0.4.2`。
+
+- **#27 会话内禁止新建子代理**：保留会话与派生子代理范围的临时开关；联合安装包也覆盖通过原生管理器发起的新建操作（例如 Workflow）。继续使用已有子代理不受影响。
+- **#28 子会话内手动选模型**：本地可续跑子会话可在原生输入区用原来的模型选择器或 `/model` 切换模型。不改父会话或全局默认值；已经开始准备的步骤保持原模型，下一次准备采用新选择。一次性及外部子会话不增加入口。
+- **一个安装包**：两项功能随同一 TGZ 提供，无需另行安装预览包。停用整包并重启 Profile 后恢复 DSH 原生加载项。
+
+**English:** DSH `0.2.2-rc.5` only. One installable archive includes both the per-session subagent creation switch (#27) and manual model selection for local continuable child sessions in the native composer (#28). rc.2–rc.4 users can stay on `0.4.2`.
+
 ## 0.4.2（2026-11-28）
 
 本次为功能增强与交互优化版本，新增会话级「禁止新建子代理」临时开关，保留插件设置自动保存，并统一插件中文文案与文档表述。

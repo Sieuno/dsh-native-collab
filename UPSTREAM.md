@@ -1,7 +1,5 @@
 # 上游来源
 
-本项目是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 官方协作插件的非官方扩展，当前适配 dsh-v0.2.2-rc.2、rc.3、rc.4 和 rc.5。
+本项目是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 官方协作插件的非官方扩展，`0.4.3` 仅适配 [dsh-v0.2.2-rc.5](https://github.com/deepseek-ai/deepseek-harness/tree/dsh-v0.2.2-rc.5)。
 
-新架构直接调用宿主安装的官方工具，不再捆绑 agent-team、subagent 或协作工具的派生运行时。官方包保留其自身的许可和版权；本项目保留 MIT 许可、既有 DeepSeek 版权及历史来源说明。
-
-宿主 DSH/Cordis 由运行环境提供，以可选 peer 声明，不复制进发布包。历史派生实现可在 Git 历史中查阅。详见 THIRD_PARTY_NOTICES.md。
+插件调用宿主安装的原生工具。联合安装包只内嵌两份经最小改编的 MIT 组件：官方 `@deepseek-ai/dsh-subagent@0.2.2-rc.5` 与 `@deepseek-ai/dsh-client-ui-model-selection@0.2.2-rc.5`。打包验证上游 npm 归档的完整性及两个入口文件指纹，保留各自许可证。其他 DSH/Cordis 核心由宿主提供。详见 [第三方声明](THIRD_PARTY_NOTICES.md)。

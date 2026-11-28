@@ -1,13 +1,14 @@
 {
   "name": "@sieuno/dsh-native-collab",
-  "version": "0.4.2",
-  "description": "DeepSeek Harness collaboration extensions: subagent model sources, a shared automatic message allowance, wait-tool control, per-session creation limits, and improved delegation prompts.",
+  "version": "0.4.3",
+  "private": true,
+  "description": "DeepSeek Harness collaboration extensions: per-session subagent creation limits, manual model selection in continuable child sessions, and native delegation controls.",
   "icon": "./icons/subagent.svg",
   "type": "module",
   "license": "MIT",
   "engines": {
     "node": ">=24.9.0",
-    "dsh": "=0.2.2-rc.2 || =0.2.2-rc.3 || =0.2.2-rc.4 || =0.2.2-rc.5"
+    "dsh": "=0.2.2-rc.5"
   },
   "files": [
     "dist/native/*.js",
@@ -59,23 +60,23 @@
     "check:load": "node --import ./scripts/native-sdk-hook.mjs --test tests/native-startup.test.mjs",
     "test": "node --test tests/auto-wake.test.mjs tests/package.test.mjs tests/publication.test.mjs",
     "test:sdk": "node --import ./scripts/native-sdk-hook.mjs --test tests/native-tools.test.mjs tests/native-startup.test.mjs tests/native-host.test.mjs tests/settings-client.test.mjs",
-    "pack:dry": "npm pack --dry-run --ignore-scripts"
+    "pack:release": "node scripts/pack-rc5-release.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "4.1.0",
     "@deepseek-ai/schemastery": "3.19.0",
-    "@deepseek-ai/dsh-agent": "=0.2.2-rc.2 || =0.2.2-rc.3 || =0.2.2-rc.4 || =0.2.2-rc.5",
-    "@deepseek-ai/dsh-llm": "=0.2.2-rc.2 || =0.2.2-rc.3 || =0.2.2-rc.4 || =0.2.2-rc.5",
-    "@deepseek-ai/dsh-session": "=0.2.2-rc.2 || =0.2.2-rc.3 || =0.2.2-rc.4 || =0.2.2-rc.5",
-    "@deepseek-ai/dsh-session-projection": "=0.2.2-rc.2 || =0.2.2-rc.3 || =0.2.2-rc.4 || =0.2.2-rc.5",
-    "@deepseek-ai/dsh-subagent": "=0.2.2-rc.2 || =0.2.2-rc.3 || =0.2.2-rc.4 || =0.2.2-rc.5",
-    "@deepseek-ai/dsh-tool-subagent": "=0.2.2-rc.2 || =0.2.2-rc.3 || =0.2.2-rc.4 || =0.2.2-rc.5",
-    "@deepseek-ai/dsh-tool-subagent-control": "=0.2.2-rc.2 || =0.2.2-rc.3 || =0.2.2-rc.4 || =0.2.2-rc.5",
-    "@deepseek-ai/dsh-system-prompt": "=0.2.2-rc.2 || =0.2.2-rc.3 || =0.2.2-rc.4 || =0.2.2-rc.5",
-    "@deepseek-ai/dsh-tools": "=0.2.2-rc.2 || =0.2.2-rc.3 || =0.2.2-rc.4 || =0.2.2-rc.5",
-    "@deepseek-ai/dsh-settings": "=0.2.2-rc.2 || =0.2.2-rc.3 || =0.2.2-rc.4 || =0.2.2-rc.5",
-    "@deepseek-ai/dsh-session-query": "=0.2.2-rc.2 || =0.2.2-rc.3 || =0.2.2-rc.4 || =0.2.2-rc.5",
-    "@deepseek-ai/dsh-typert-protocol": "=0.2.2-rc.2 || =0.2.2-rc.3 || =0.2.2-rc.4 || =0.2.2-rc.5"
+    "@deepseek-ai/dsh-agent": "=0.2.2-rc.5",
+    "@deepseek-ai/dsh-llm": "=0.2.2-rc.5",
+    "@deepseek-ai/dsh-session": "=0.2.2-rc.5",
+    "@deepseek-ai/dsh-session-projection": "=0.2.2-rc.5",
+    "@deepseek-ai/dsh-subagent": "=0.2.2-rc.5",
+    "@deepseek-ai/dsh-tool-subagent": "=0.2.2-rc.5",
+    "@deepseek-ai/dsh-tool-subagent-control": "=0.2.2-rc.5",
+    "@deepseek-ai/dsh-system-prompt": "=0.2.2-rc.5",
+    "@deepseek-ai/dsh-tools": "=0.2.2-rc.5",
+    "@deepseek-ai/dsh-settings": "=0.2.2-rc.5",
+    "@deepseek-ai/dsh-session-query": "=0.2.2-rc.5",
+    "@deepseek-ai/dsh-typert-protocol": "=0.2.2-rc.5"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {

@@ -2,7 +2,7 @@ import ts from 'typescript'
 import { createRequire } from 'node:module'
 import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
-const sdk = resolve(process.env.DSH_NATIVE_SDK ?? '.github/sdk/native')
+const sdk = resolve(process.env.DSH_NATIVE_SDK ?? '.github/sdk/native-rc5')
 const require = createRequire(resolve(sdk, 'package.json'))
 const dependencies = JSON.parse(readFileSync(resolve(sdk, 'package.json'), 'utf8')).dependencies
 const paths = {}

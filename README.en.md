@@ -10,9 +10,9 @@ This project is an **unofficial community plugin** (neither an official distribu
 
 ## Compatibility
 
-This plugin supports **DeepSeek Harness 0.2.2-rc.2, rc.3, rc.4, and rc.5**, requiring **Node.js ≥24.9.0**.
+Version `0.4.3` supports **only DeepSeek Harness `0.2.2-rc.5`** and requires **Node.js ≥24.9.0**.
 
-- **Legacy Host Compatibility**: This architecture drops support for DSH 0.2.1 and older 0.2.2-alpha / rc.1 releases. For older hosts, please continue using the published plugin release **0.3.5**.
+- For DSH `0.2.2-rc.2` through `rc.4`, stay on [GitHub release `0.4.2`](https://github.com/Sieuno/dsh-native-collab/releases/tag/v0.4.2) or pin `@sieuno/dsh-native-collab@0.4.2` from npm. For older host architectures, see the compatibility notes for `0.3.5`.
 - **Future Version Notice**: Does not claim blanket compatibility with unreviewed future prereleases or arbitrary 0.2.2 variants; future host releases require separate review.
 
 ## Architecture & Core Changes
@@ -20,7 +20,7 @@ This plugin supports **DeepSeek Harness 0.2.2-rc.2, rc.3, rc.4, and rc.5**, requ
 Now that official DSH has unified the Team and Subagent collaboration tree, this project has been refactored from "replacing the entire official collaboration runtime" to **"providing lightweight incremental extensions on top of official collaboration tools"**:
 
 - **Complete Official Core Reuse**: Directly reuses the official tools installed with the host, preserving native parameter validation, model adapter checks, authorization, member discovery, session creation, completion notifications, cold restoration, and task boards.
-- **Scoped Context Interception**: Injects model policies and communication guards strictly within the local invocation context of official tools, without replacing global background services or rewriting Agent presets.
+- **Scoped adaptations and reversible overlay**: Injects model policy and message limits around official tool calls. The combined package also loads two narrowly adapted rc.5 components in the Profile for child-session model selection and the native creation guard. It does not edit Host files or Agent presets; disabling the package and restarting restores the original entries.
 - **Removed Redundancies**: Since official Teams already support unified messaging and membership under the same collaboration tree, this release removes the former standalone Team roster, custom collaboration UI panels, and the complex Team/Subagent identity exchange system.
 
 ## Main Features
@@ -75,6 +75,10 @@ If you want an agent in a specific conversation to handle tasks directly instead
 - **Existing subagents & forks unaffected**: Already-created subagents can still be messaged and continued, and ordinary conversation forks start a separate tree unaffected by the block;
 - **Temporary & in-memory**: Does not write to session logs; turning the switch off or restarting DSH lifts the block. When a parent conversation enables the block, descendants cannot lift it from their own dialog.
 
+### 6. Change the Model in a Child Session
+
+Open a local continuable child session and use the original model picker in its composer, or enter `/model`. This changes only that child, not the parent or global defaults. A model step already prepared is not interrupted; the new selection applies when the next step is prepared. One-shot and external child sessions do not get this entry.
+
 ## Usage Recommendations
 
 - **Lightweight Collaboration Scope**: Designed for routine project maintenance, prototyping, and lightweight multi-role exploration. If your project requires complex team choreography or large-scale staged pipelines, consider more extensive orchestration frameworks.
@@ -89,13 +93,13 @@ If you want an agent in a specific conversation to handle tasks directly instead
 Install into the Profile you currently use:
 
 ```sh
-dsh plugin --profile <profile> add @sieuno/dsh-native-collab
+dsh plugin --profile <profile> add /path/to/sieuno-dsh-native-collab-0.4.3.tgz
 ```
 
-To test a local build, you can also install the `.tgz` package directly:
+After `0.4.3` is available on npm, you can also install that exact version by name:
 
 ```sh
-dsh plugin --profile <profile> add /path/to/sieuno-dsh-native-collab-0.4.2.tgz
+dsh plugin --profile <profile> add @sieuno/dsh-native-collab@0.4.3
 ```
 
 ### Activation & Workflow
@@ -112,14 +116,7 @@ dsh plugin --profile <profile> add /path/to/sieuno-dsh-native-collab-0.4.2.tgz
 
 ## Testing & Validation
 
-The local development environment (Windows / Node 24) has verified:
-
-- 10 base contract, package manifest, and release configuration checks;
-- 32 SDK and runtime integration tests per locked DSH SDK from 0.2.2-rc.2 through rc.5, covering tools, Loader assembly, settings forms, and real AgentLoop / Subagent / presets / Team / JSONL persistence;
-- Strict type checking across all four SDK target declarations;
-- Build consistency verification (`node scripts/native-build.mjs --check`) and `npm pack --dry-run` packaging checks.
-
-*Note: Verification does not claim end-to-end acceptance against live commercial model APIs, desktop/browser DOM interactions, full installed Profile lifecycles, or legacy session migration. See [TESTING.md](TESTING.md) for tiered evidence boundaries.*
+The `0.4.3` release gates cover strict checks against the exact rc.5 SDK, native runtime and regression tests, and inspection of the actual combined TGZ. Automated tests are not a claim about live commercial model APIs, every desktop or browser path, or legacy session migration. See [the testing guide](TESTING.md).
 
 ## License & Notices
 

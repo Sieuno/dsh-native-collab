@@ -1,23 +1,25 @@
 # Installation and Upgrade Guide
 
 ### Requirements
-- **DeepSeek Harness**: `0.2.2-rc.2`, `0.2.2-rc.3`, `0.2.2-rc.4`, or `0.2.2-rc.5`
+- **DeepSeek Harness**: `0.2.2-rc.5` only
 - **Node.js**: `≥ 24.9.0`
-- **Older Host Versions**: If you are using a DSH version earlier than `0.2.2-rc.2`, please continue using plugin version `0.3.5`.
+- **Older hosts**: For `rc.2` through `rc.4`, use [GitHub release `0.4.2`](https://github.com/Sieuno/dsh-native-collab/releases/tag/v0.4.2) or pin `@sieuno/dsh-native-collab@0.4.2` on npm. For earlier hosts, see the `0.3.5` compatibility notes.
 
 ---
 
 ### Installation Steps
 
 #### 1. Install the Plugin
-- **Online Installation (Recommended)**:
+- **Install the TGZ downloaded from GitHub Releases**:
   ```sh
-  dsh plugin --profile <profile-name> add @sieuno/dsh-native-collab
+  dsh plugin --profile <profile-name> add /path/to/sieuno-dsh-native-collab-0.4.3.tgz
   ```
-- **From a local test package (.tgz)**:
+- **After the version is available on npm, you can also pin it by name**:
   ```sh
-  dsh plugin --profile <profile-name> add /path/to/sieuno-dsh-native-collab-0.4.2.tgz
+  dsh plugin --profile <profile-name> add @sieuno/dsh-native-collab@0.4.3
   ```
+
+The one TGZ includes both the creation switch and child-session model selection. No separate preview package is needed.
 
 #### 2. Restart DSH
 After installing, enabling, or disabling the plugin, **fully close and restart the DSH instance for that Profile**. Refreshing the browser page does not reload background plugin services.
@@ -26,6 +28,9 @@ To disable the plugin, turn off the package's master switch and restart the Prof
 
 #### 3. Configuration & Usage
 After restarting, open this plugin's detail page under Plugins → Installed. The form contains "Subagent model source", "Automatic wake message limit", and "Disable the agent wait tool". Model source defaults to "Official default policy". Changes are saved automatically and apply to subsequent tool calls. You can also click the **Subagents** button in any conversation header to temporarily block creating new subagents in that conversation.
+
+In a local continuable child session, use the original model picker in the composer or enter `/model`. One-shot and external child sessions do not get this entry.
+
 > [!NOTE]
 > Subagent maximum depth, concurrency limits, Team mode, and task boards are managed directly via official native controls.
 

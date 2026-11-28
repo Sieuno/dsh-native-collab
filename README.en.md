@@ -1,6 +1,6 @@
 # DSH Native Collab · Native Collaboration Extensions
 
-**DeepSeek Harness agent collaboration enhancements (based on the original plugin)**: Lightweight incremental extensions built on top of the official DeepSeek Harness (DSH) collaboration system, providing dynamic model sources, tree-wide automatic message allowances, and improved delegation prompts. Licensed under the MIT License.
+**DeepSeek Harness agent collaboration enhancements (based on the original plugin)**: Lightweight incremental extensions built on top of the official DeepSeek Harness (DSH) collaboration system, providing dynamic model sources, tree-wide automatic message allowances, wait-tool control, per-session creation limits, and improved delegation prompts. Licensed under the MIT License.
 
 This project is an **unofficial community plugin** (neither an official distribution nor endorsed by DeepSeek).
 
@@ -30,6 +30,7 @@ Now that official DSH has unified the Team and Subagent collaboration tree, this
 | **Dynamic Model Sources** | Provides three model source modes for newly delegated child agents: `conversation` (default, retains session authorization), `settings` (re-reads current native child model settings per call), and `all` (re-reads registered providers per call, subject to official adapter validation). Applies only to fresh child delegation; fork retains official parameters and inheritance rules. |
 | **Shared Automatic Message Allowance** | 32 messages by default, shared across all agents in the entire collaboration tree to prevent infinite loops. Counts only successfully delivered ordinary model messages (refunds on send failures; native completion notices do not count), and resets upon user input, question replies, or process restarts. Reports submitted via `task_result: true` to the direct parent are exempt. |
 | **Wait-Tool Control** | Optionally disable `wait_agent`. Prevents agents from blocking turns with busy-wait polling, prompting them to conclude their turn naturally so official completion notifications wake them automatically. |
+| **Per-Session Creation Limits** | Toggle **Block new subagents** from the **Subagents** button in any conversation header. Applies to that conversation and its descendants while keeping existing subagents usable. |
 | **Concise Delegation Guidance** | Retains official system prompts while injecting lightweight delegation principles: directly handle small tasks, minimize redundant context, and coordinate when blocked; fully leverages official automatic result delivery. |
 | **Native Host Settings & Panels** | Recursion depth and concurrency limits are managed natively through official subagent settings without maintaining duplicate stores; the plugin detail page provides a streamlined settings form; progress is viewed directly in official session Team panels or task cards. |
 
@@ -66,6 +67,14 @@ When "Disable the agent wait tool" is turned on:
 - The system prompt guides the parent agent to conclude its turn naturally after delegating tasks, letting DSH's native completion notifications wake it automatically upon subagent completion;
 - Any wait calls already in flight finish normally. This option is disabled by default and can be enabled in settings.
 
+### 5. Block New Subagents (Per-Session)
+
+If you want an agent in a specific conversation to handle tasks directly instead of spawning new child agents—without changing global settings—click the **Subagents** button in the conversation header (or empty conversation view) and enable **Block new subagents**:
+
+- **Creation-only guard**: Blocks creating new subagents (`subagent`, `subagent_fork`, etc.) in that conversation and its descendants, and informs the model via runtime context;
+- **Existing subagents & forks unaffected**: Already-created subagents can still be messaged and continued, and ordinary conversation forks start a separate tree unaffected by the block;
+- **Temporary & in-memory**: Does not write to session logs; turning the switch off or restarting DSH lifts the block. When a parent conversation enables the block, descendants cannot lift it from their own dialog.
+
 ## Usage Recommendations
 
 - **Lightweight Collaboration Scope**: Designed for routine project maintenance, prototyping, and lightweight multi-role exploration. If your project requires complex team choreography or large-scale staged pipelines, consider more extensive orchestration frameworks.
@@ -92,7 +101,7 @@ dsh plugin --profile <profile> add /path/to/sieuno-dsh-native-collab-0.4.1.tgz
 ### Activation & Workflow
 
 1. **Restart Profile**: Restart the same Profile normally after installing, enabling, or disabling the plugin (refreshing the web browser is not a service restart).
-2. **Plugin Settings Form**: Open this plugin's detail page under Plugins → Installed to configure "Subagent model source", "Automatic wake message limit", and "Disable the agent wait tool". Changes are saved automatically and apply to subsequent tool calls.
+2. **Plugin Settings Form**: Open this plugin's detail page under Plugins → Installed to configure "Subagent model source", "Automatic wake message limit", and "Disable the agent wait tool". Changes are saved automatically and apply to subsequent tool calls. You can also use the **Subagents** button in a conversation header to temporarily block creating new subagents.
 3. **Native Runtime Limits**: Maximum recursion depth, concurrency limits, Team mode toggles, and task boards are configured directly through official host settings.
 4. **Disabling the plugin**: Use the package's main switch and restart the same Profile rather than disabling only its internal component.
 
@@ -106,7 +115,7 @@ dsh plugin --profile <profile> add /path/to/sieuno-dsh-native-collab-0.4.1.tgz
 The local development environment (Windows / Node 24) has verified:
 
 - 10 base contract, package manifest, and release configuration checks;
-- 25 SDK and runtime integration tests per locked DSH SDK from 0.2.2-rc.2 through rc.5, covering tools, Loader assembly, settings forms, and real AgentLoop / Subagent / presets / Team / JSONL persistence;
+- 32 SDK and runtime integration tests per locked DSH SDK from 0.2.2-rc.2 through rc.5, covering tools, Loader assembly, settings forms, and real AgentLoop / Subagent / presets / Team / JSONL persistence;
 - Strict type checking across all four SDK target declarations;
 - Build consistency verification (`node scripts/native-build.mjs --check`) and `npm pack --dry-run` packaging checks.
 

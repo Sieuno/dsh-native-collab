@@ -4,9 +4,9 @@
 
 DSH `0.2.2-rc.2` unified Teams with Subagents. All team members are now managed natively within the Subagent tree, complete with built-in member discovery, task boards, and session Team mode.
 
-Instead of replacing or duplicating these official services, this plugin embraces the official native infrastructure. The old identity-conversion mechanism is replaced by the official member model. The plugin provides model-source selection, an automatic message allowance to prevent loops, and improved delegation prompts.
+Instead of replacing or duplicating these official services, this plugin embraces the official native infrastructure. The old identity-conversion mechanism is replaced by the official member model. The plugin provides model-source selection, an automatic message allowance to prevent loops, wait-tool control, per-session creation limits, and improved delegation prompts.
 
-## How are settings saved? Why is there no custom autosave UI?
+## How are settings saved?
 
 Go to **Plugins → Installed** and open this plugin's detail page to access the settings form (featuring "Subagent model source", "Automatic wake message limit", and "Disable the agent wait tool").
 
@@ -14,6 +14,14 @@ Selections and switches save immediately; the message limit saves after you paus
 
 > [!NOTE]
 > Enabling or disabling the entire plugin still requires a full restart of the DSH instance for that Profile.
+
+## What does the "Block new subagents" toggle in a conversation do? Does it affect existing subagents?
+
+When you want an agent in a specific conversation to handle work directly instead of spawning new child tasks—without changing global settings—click the **Subagents** button in the conversation header (or empty conversation view) and enable **Block new subagents**.
+
+- **Scope**: Applies only to that conversation and its descendant subagents. Ordinary conversation forks start a separate tree and are not affected.
+- **Existing subagents keep working**: You can still message and continue existing subagents; only creating new ones (`subagent`, `subagent_fork`, etc.) is blocked.
+- **Temporary**: Stored in memory without modifying conversation history. Turning the toggle off or restarting DSH lifts the block. If a parent conversation has the block enabled, child conversations cannot override it from their own dialog.
 
 ## Why is there an option to "Disable the agent wait tool"?
 

@@ -15,9 +15,9 @@ export const SETTINGS_LOCALES = {
   zh: {
     modelEnhancement: '旧版模型开关，仅用于读取已保存的模型偏好。新选择统一使用 modelSource。',
     communicationEnhancement: '已停用的兼容字段；消息通信始终沿用官方运行时。',
-    modelSource: '子 Agent 模型来源：conversation（默认，沿用当前会话授权）、settings（读取设置中的可用子模型列表）、all（允许调用所有已注册提供方的可用模型）。最终可用性均由官方适配器校验。',
-    runningChildGuidance: '已停用的兼容字段；运行中子 Agent 的通信沿用官方行为。',
-    completedChildContinuation: '已停用的兼容字段；空闲子 Agent 的继续执行沿用官方行为。',
+    modelSource: '子代理模型来源：conversation（默认，沿用当前会话授权）、settings（读取设置中的可用子模型列表）、all（允许调用所有已注册提供方的可用模型）。最终可用性均由官方适配器校验。',
+    runningChildGuidance: '已停用的兼容字段；运行中子代理的通信沿用官方行为。',
+    completedChildContinuation: '已停用的兼容字段；空闲子代理的继续执行沿用官方行为。',
     teamRequestLimit: '协作树内所有 Agent 共享的自动消息次数上限（默认 32 次）。用户发送新消息时自动重置，发送失败退还额度，官方任务完成通知不计入。',
     disableWaitAgent: '禁用 wait_agent 阻塞等待（默认关闭）。开启后 Agent 不再阻塞等待子任务，转由官方完成通知自动唤醒。',
     delegationGuidance: '已停用的兼容字段；实用委派提示词增强始终启用。',

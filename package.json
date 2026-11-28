@@ -1,7 +1,7 @@
 {
   "name": "@sieuno/dsh-native-collab",
-  "version": "0.4.1",
-  "description": "DeepSeek Harness collaboration extensions: subagent model sources, a shared automatic message allowance, wait-tool control, and improved delegation prompts.",
+  "version": "0.4.2",
+  "description": "DeepSeek Harness collaboration extensions: subagent model sources, a shared automatic message allowance, wait-tool control, per-session creation limits, and improved delegation prompts.",
   "icon": "./icons/subagent.svg",
   "type": "module",
   "license": "MIT",
@@ -39,7 +39,9 @@
     "client": {
       "platform": "web",
       "inject": [
+        "@deepseek-ai/dsh-api-remotes",
         "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation",
         "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-plugin-manager",
         "@deepseek-ai/dsh-client-ui-primitives"
@@ -71,7 +73,9 @@
     "@deepseek-ai/dsh-tool-subagent-control": "=0.2.2-rc.2 || =0.2.2-rc.3 || =0.2.2-rc.4 || =0.2.2-rc.5",
     "@deepseek-ai/dsh-system-prompt": "=0.2.2-rc.2 || =0.2.2-rc.3 || =0.2.2-rc.4 || =0.2.2-rc.5",
     "@deepseek-ai/dsh-tools": "=0.2.2-rc.2 || =0.2.2-rc.3 || =0.2.2-rc.4 || =0.2.2-rc.5",
-    "@deepseek-ai/dsh-settings": "=0.2.2-rc.2 || =0.2.2-rc.3 || =0.2.2-rc.4 || =0.2.2-rc.5"
+    "@deepseek-ai/dsh-settings": "=0.2.2-rc.2 || =0.2.2-rc.3 || =0.2.2-rc.4 || =0.2.2-rc.5",
+    "@deepseek-ai/dsh-session-query": "=0.2.2-rc.2 || =0.2.2-rc.3 || =0.2.2-rc.4 || =0.2.2-rc.5",
+    "@deepseek-ai/dsh-typert-protocol": "=0.2.2-rc.2 || =0.2.2-rc.3 || =0.2.2-rc.4 || =0.2.2-rc.5"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/cordis": {
@@ -108,6 +112,12 @@
       "optional": true
     },
     "@deepseek-ai/dsh-settings": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-session-query": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-typert-protocol": {
       "optional": true
     }
   },

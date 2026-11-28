@@ -1,6 +1,6 @@
 # Native Collaboration Extensions
 
-This plugin provides subagent model-source selection, a shared automatic message allowance, optional wait-tool control, and improved delegation prompts.
+This plugin provides subagent model-source selection, a shared automatic message allowance, optional wait-tool control, per-session creation limits, and improved delegation prompts.
 
 ### Configuration & Applying Changes
 Changes save automatically and apply to subsequent calls. The message limit saves only after a valid number is entered.
@@ -23,6 +23,10 @@ Applies only to new subagents. Forked sessions retain their existing model inher
 ### Disable Agent Wait Tool (wait_agent)
 
 Off by default. When enabled, agents cannot call `wait_agent` to block the current turn while waiting for subagents. Instead, the parent agent concludes its turn naturally after delegating tasks, and the official completion notice automatically wakes it when subagents finish (any waits already in progress finish normally). This prevents unnecessary polling and saves token context.
+
+### Block New Subagents (Per-Session)
+
+Click the **Subagents** button in any conversation header (or empty conversation view) to temporarily block creating new subagents in that conversation and its descendants. Existing subagents can still be used, and ordinary conversation forks are unaffected. Turning the switch off or restarting DSH lifts the restriction.
 
 ### Other Settings
 Subagent recursion depth and concurrency limits should be configured directly in official Subagent settings. Session-level Team mode and the task board are accessed directly via the official conversation interface.

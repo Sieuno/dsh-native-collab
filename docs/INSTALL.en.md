@@ -16,7 +16,7 @@
   ```
 - **From a local test package (.tgz)**:
   ```sh
-  dsh plugin --profile <profile-name> add /path/to/sieuno-dsh-native-collab-0.4.1.tgz
+  dsh plugin --profile <profile-name> add /path/to/sieuno-dsh-native-collab-0.4.2.tgz
   ```
 
 #### 2. Restart DSH
@@ -25,7 +25,7 @@ After installing, enabling, or disabling the plugin, **fully close and restart t
 To disable the plugin, turn off the package's master switch and restart the Profile, rather than disabling individual internal components.
 
 #### 3. Configuration & Usage
-After restarting, open this plugin's detail page under Plugins → Installed. The form contains "Subagent model source", "Automatic wake message limit", and "Disable the agent wait tool". Model source defaults to "Official default policy". Changes are saved automatically and apply to subsequent tool calls.
+After restarting, open this plugin's detail page under Plugins → Installed. The form contains "Subagent model source", "Automatic wake message limit", and "Disable the agent wait tool". Model source defaults to "Official default policy". Changes are saved automatically and apply to subsequent tool calls. You can also click the **Subagents** button in any conversation header to temporarily block creating new subagents in that conversation.
 > [!NOTE]
 > Subagent maximum depth, concurrency limits, Team mode, and task boards are managed directly via official native controls.
 

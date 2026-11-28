@@ -21,9 +21,9 @@ export async function fixture(config = {}, { startup = false, bundleEnabled = tr
   await ctx.plugin(Projections)
   await ctx.plugin(Loader)
   const parent = { id: 'lead', session: Session.create('lead'), options: { provider: 'mock', model: 'base' }, status: 'running' }
-  const child = { id: 'child', session: Session.create('child', undefined, { ...parent.session.header, id: 'child', origin: 'subagent', parentSession: 'lead' }), status: 'running' }
-  const peer = { id: 'peer', session: Session.create('peer', undefined, { ...parent.session.header, id: 'peer', origin: 'subagent', parentSession: 'lead' }), status: 'running' }
-  const unrelated = { id: 'other', session: Session.create('other'), status: 'running' }
+  const child = { id: 'child', session: Session.create('child', undefined, { ...parent.session.header, id: 'child', origin: 'subagent', parentSession: 'lead' }), options: { ...parent.options, subagentDepth: 1 }, status: 'running' }
+  const peer = { id: 'peer', session: Session.create('peer', undefined, { ...parent.session.header, id: 'peer', origin: 'subagent', parentSession: 'lead' }), options: child.options, status: 'running' }
+  const unrelated = { id: 'other', session: Session.create('other'), options: parent.options, status: 'running' }
   const agents = new Map([parent, child, peer, unrelated].map(agent => [agent.id, agent]))
   const starts = [], sends = [], preflights = []
   const state = { settings: { enabled: true, allowedModels: [{ provider: 'mock', model: 'a' }] }, sendFailure: false, invalidModel: false }
@@ -36,7 +36,7 @@ export async function fixture(config = {}, { startup = false, bundleEnabled = tr
       if (agents.get(agent.id) !== agent) throw new Error('stale caller')
       return agent === unrelated ? unrelated : parent
     },
-    listDescendants: async () => [child, peer].map(agent => ({ kind: 'child', id: agent.id, parentId: 'lead', path: agent.id, depth: 1, mode: 'continuable', activity: 'running' })),
+    listDescendants: async () => [child, peer].map(agent => ({ kind: 'child', id: agent.id, parentId: 'lead', path: agent.id, label: agent.id, depth: 1, mode: 'continuable', activity: 'running' })),
     resolveName: async (_sender, name) => name,
     async startActivation(request) { starts.push(request); return { name: 'worker', childId: 'child', result: Promise.resolve({}), dispose: async () => {} } },
     async sendMessage(sender, target, content) {
@@ -50,7 +50,12 @@ export async function fixture(config = {}, { startup = false, bundleEnabled = tr
     listProviders: () => [{ id: 'mock', name: 'Mock' }, { id: 'empty', name: 'Empty' }],
     listModels: async provider => provider === 'empty' ? [] : [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }],
     resolveModelInfo: async (provider, model) => ({ id: model, provider, name: model }),
-    async resolveCallConfig(config) { preflights.push(config); if (state.invalidModel) throw new Error('adapter rejected model'); return config },
+    async resolveCallConfig(config) {
+      preflights.push(config)
+      await state.beforePreflight?.()
+      if (state.invalidModel) throw new Error('adapter rejected model')
+      return config
+    },
   }
   await ctx.plugin(c => {
     c.provide('agents', { get: id => agents.get(id) })

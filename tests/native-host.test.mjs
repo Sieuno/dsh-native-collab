@@ -144,6 +144,45 @@ test('real official runtime owns creation, automatic completion, cold continuati
   assert.ok(f.adapter.requests.some(request => request.model === 'fast'))
 })
 
+test('creation restriction reaches real child requests without stopping an existing continuation', async t => {
+  const f = await host(t)
+  const first = f.completed()
+  const started = await f.call('subagent', { name: 'reviewer', description: 'Review module', prompt: 'Review it', provider: 'mock', model: 'fast' })
+  assert.equal(started.isError, false, text(started))
+  const childId = (await first).id
+  await f.parent.whenIdle()
+  assert.equal(f.ctx.agents.get(childId), undefined, 'child is cold before continuing')
+  const signal = new AbortController().signal
+  const policy = f.ctx.extend({ invocation: { peer: { principal: { kind: 'owner' } } } }).get('collabEnhancements')
+  const beforeToggle = f.parent.session.snapshotEvents()
+  await policy.setCreationPolicy(f.parent.id, true, signal)
+  assert.deepEqual(f.parent.session.snapshotEvents(), beforeToggle, 'switch does not append a user instruction')
+  assert.deepEqual(await policy.readCreationPolicy(childId, signal), { blocked: false, inherited: true })
+  const denied = await f.call('subagent', { description: 'Another child', prompt: 'Should not start' })
+  assert.equal(denied.error.message, '用户已禁止使用子代理，请按照和用户的约定或询问用户如何派发任务。')
+  const next = f.completed()
+  const before = f.adapter.requests.length
+  assert.equal((await f.call('send_message', { agent: 'reviewer', message: 'Use the same child' })).isError, false)
+  assert.equal((await next).id, childId)
+  await f.parent.whenIdle()
+  const notice = '用户已禁止新建子代理。'
+  const admitted = f.adapter.requests.slice(before)
+  assert.ok(admitted.some(request => request.model === 'fast' && JSON.stringify(request.messages).includes(notice)), 'cold child receives the transient fact')
+  assert.ok(admitted.some(request => request.model === 'base' && JSON.stringify(request.messages).includes(notice)), 'root receives the same fact')
+  await policy.setCreationPolicy(f.parent.id, false, signal)
+  const previous = f.adapter.requests.length
+  f.parent.followup(createUserMessage({ content: [{ type: 'text', text: 'Continue' }], source: { kind: 'user' } }))
+  await f.parent.whenIdle()
+  assert.ok(f.adapter.requests.length > previous)
+  const latestContext = f.parent.session.snapshotEvents().findLast(event => event.type === 'user/message'
+    && event.data.source.kind === 'runtime-context')
+  assert.ok(latestContext, 'Host publishes a new runtime snapshot after switching off')
+  assert.equal(latestContext.data.source.sections.some(section => section.name === 'native-collab:subagent-creation'), false)
+  assert.match(JSON.stringify(latestContext.data.content), /replaces earlier versions|no longer active/i)
+  assert.ok(f.adapter.requests.slice(previous).some(request => JSON.stringify(request.messages).includes(JSON.stringify(latestContext.data.content[0].text))),
+    'the model receives the superseding snapshot even when its conversation history still contains older snapshots')
+})
+
 test('official preset composition inherits the extension and native Team task ownership', async t => {
   const f = await host(t, { preset: true })
   assert.equal(f.ctx.tools.get('subagent'), undefined)

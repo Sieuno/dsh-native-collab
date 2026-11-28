@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Session } from '@deepseek-ai/dsh-session'
+import * as Delegation from '@deepseek-ai/dsh-tool-subagent'
 import { fixture, text } from './native-fixture.mjs'
 const task = model => ({ description: 'Review one module', prompt: 'Review it', provider: 'mock', model })
 async function using(t, config) { const f = await fixture(config); t.after(() => f.dispose()); return f }
@@ -17,6 +18,83 @@ test('official tool family, prompts, and interrupt configuration are retained', 
   assert.match(prompt, /Handle small or tightly coupled tasks directly/)
   assert.doesNotMatch(prompt, /spawn_teammate|force an interruption|Ask the subagent to report progress/)
   assert.equal(assembly.sections.filter(section => section.name === 'native-collab:delegation').length, 1)
+})
+
+test('user-only creation policy inherits down a subtree, but never blocks reuse or ordinary forks', async t => {
+  const f = await using(t, { modelSource: 'all' })
+  const signal = new AbortController().signal
+  const owner = f.ctx.extend({ invocation: { peer: { principal: { kind: 'owner' } } } }).get('collabEnhancements')
+  const denial = '用户已禁止使用子代理，请按照和用户的约定或询问用户如何派发任务。'
+  const notice = '用户已禁止新建子代理。'
+  const contextNotice = async agent => (await f.ctx.systemPrompt.assemble({ agent, scope: agent })).contexts
+    .find(item => item.name === 'native-collab:subagent-creation')?.text
+  assert.throws(() => f.ctx.get('collabEnhancements').setCreationPolicy('lead', true, signal), /available only to the user/)
+  await assert.rejects(owner.setCreationPolicy('missing', true, signal), /Session Query/)
+  await assert.rejects(owner.setCreationPolicy('lead', true, AbortSignal.abort()), { name: 'AbortError' })
+  const create = { description: 'Review one module', prompt: 'Review it' }
+  await f.ctx.plugin(Delegation, { provider: 'spawn', toolName: 'delegate_review' })
+  const cold = f.child.session
+  const grandchild = { id: 'grandchild', options: f.parent.options, session: Session.create('grandchild', undefined, {
+    ...cold.header, id: 'grandchild', parentSession: 'child',
+  }) }
+  f.agents.set(grandchild.id, grandchild)
+  f.agents.delete('child')
+  await f.ctx.plugin(ctx => ctx.provide('sessionQuery', { async inspectSession(id, read) {
+    assert.equal(id, 'child')
+    return read(cold)
+  } }))
+  assert.deepEqual(await owner.setCreationPolicy('child', true, signal), { blocked: true, inherited: false })
+  assert.deepEqual(await owner.readCreationPolicy('grandchild', signal), { blocked: false, inherited: true })
+  assert.equal(await contextNotice(grandchild), notice)
+  assert.equal(await contextNotice(f.parent), '')
+  assert.equal(await contextNotice(f.peer), '')
+  assert.equal(await contextNotice(f.unrelated), '')
+  for (const tool of ['subagent', 'subagent_fork', 'delegate_review']) {
+    const result = await f.call(tool, create, grandchild)
+    assert.equal(result.isError, true)
+    assert.equal(result.error.message, denial)
+  }
+  assert.equal(f.starts.length, 0)
+  const peerContext = { agent: f.peer, scope: f.peer, signal }
+  await owner.setCreationPolicy('child', false, signal)
+  const beforeFirstToggle = await f.ctx.systemPrompt.assemble(peerContext)
+  assert.equal(beforeFirstToggle.contexts.find(item => item.name === 'native-collab:subagent-creation')?.text, '')
+  await owner.setCreationPolicy('lead', true, signal)
+  const admission = f.ctx.systemPrompt.refreshContext(beforeFirstToggle, peerContext)
+  assert.equal(admission.contexts.find(item => item.name === 'native-collab:subagent-creation')?.text, notice)
+  await owner.setCreationPolicy('child', true, signal)
+  assert.equal((await f.call('subagent', create)).error.message, denial)
+  assert.equal(await contextNotice(f.peer), notice)
+  assert.equal((await f.call('send_message', { agent: 'peer', message: 'Keep working on the existing task' })).isError, false)
+  const listed = await f.call('list_agents', {})
+  assert.equal(listed.isError, false, text(listed))
+  const fork = { ...f.parent, id: 'fork', session: Session.create('fork', undefined, {
+    ...f.parent.session.header, id: 'fork', parentSession: 'lead',
+  }) }
+  f.agents.set(fork.id, fork)
+  assert.equal(await contextNotice(fork), '')
+  assert.equal((await f.call('subagent', create, fork)).isError, false)
+  await owner.setCreationPolicy('lead', false, signal)
+  assert.equal(await contextNotice(f.peer), '')
+  assert.equal(await contextNotice(grandchild), notice)
+  await owner.setCreationPolicy('child', false, signal)
+  assert.equal(await contextNotice(grandchild), '')
+  assert.equal((await f.call('subagent', create)).isError, false)
+})
+
+test('a user can block creation while the official tool is validating its model route', async t => {
+  const f = await using(t, { modelSource: 'all' })
+  const owner = f.ctx.extend({ invocation: { peer: { principal: { kind: 'owner' } } } }).get('collabEnhancements')
+  const entered = Promise.withResolvers(), release = Promise.withResolvers()
+  f.state.beforePreflight = () => { entered.resolve(); return release.promise }
+  const pending = f.call('subagent', task('a'))
+  try {
+    await Promise.race([entered.promise, pending.then(result => { throw new Error(`Expected model preflight, got ${text(result)}`) })])
+    await owner.setCreationPolicy('lead', true, new AbortController().signal)
+  } finally { release.resolve() }
+  const result = await pending
+  assert.equal(result.error.message, '用户已禁止使用子代理，请按照和用户的约定或询问用户如何派发任务。')
+  assert.equal(f.starts.length, 0)
 })
 
 test('conversation source preserves the native snapshot and adapter preflight', async t => {

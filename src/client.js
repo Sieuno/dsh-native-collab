@@ -113,11 +113,14 @@ window.__ModuleLoader__.load({
           const current = request = new AbortController()
           setState(null)
           setStatus('blockLoading')
-          void readCreation(sessionId, current.signal).then(value => {
-            if (!current.signal.aborted) { setState(value); setStatus(null) }
-          }, () => {
-            if (!current.signal.aborted) setStatus('blockLoadFailed')
-          })
+          void (async () => {
+            try {
+              const value = await readCreation(sessionId, current.signal)
+              if (!current.signal.aborted) { setState(value); setStatus(null) }
+            } catch {
+              if (!current.signal.aborted) setStatus('blockLoadFailed')
+            }
+          })()
         }
         refresh()
         window.addEventListener('focus', refresh)
@@ -157,27 +160,32 @@ window.__ModuleLoader__.load({
         ctx.effect(() => ctx.locale.register(locale, dictionaries))
         ctx.effect(async () => {
           const unmount = await ctx.remote.$mount(creationRemote())
+          let ui
           try {
-            const value = async request => {
-              const result = await request
-              if (!result.ok) throw new Error(result.error.message)
-              return result.value
-            }
-            const actions = {
-              readCreation: (sessionId, signal) => value(ctx.remote.collabEnhancements.readCreationPolicy(sessionId, signal)),
-              setCreation: (sessionId, blocked) => value(ctx.remote.collabEnhancements.setCreationPolicy(sessionId, blocked)),
-            }
-            const names = ['conversation.session.header.utilities', 'conversation.hero.options']
-            const remove = ctx.effect(function* () {
-              for (const name of names) yield ctx.slots.inject(name, () => ctx.slots.register({
-                name, id: 'native-collab-creation', locale, order: 11, inject: () => actions,
-              }, CreationSwitch))
+            ui = ctx.inject(['remote.collabEnhancements'], scope => {
+              const value = async request => {
+                const result = await request
+                if (!result.ok) throw new Error(result.error.message)
+                return result.value
+              }
+              const actions = {
+                readCreation: async (sessionId, signal) => value(scope.remote.collabEnhancements.readCreationPolicy(sessionId, signal)),
+                setCreation: async (sessionId, blocked) => value(scope.remote.collabEnhancements.setCreationPolicy(sessionId, blocked)),
+              }
+              scope.effect(function* () {
+                for (const name of ['conversation.session.header.utilities', 'conversation.hero.options']) {
+                  yield scope.slots.inject(name, () => scope.slots.register({
+                    name, id: 'native-collab-creation', locale, order: 11, inject: () => actions,
+                  }, CreationSwitch))
+                }
+              })
             })
-            return async () => { await remove(); await unmount() }
+            await ui
           } catch (error) {
-            await unmount()
+            try { await ui?.dispose() } finally { await unmount() }
             throw error
           }
+          return async () => { try { await ui.dispose() } finally { await unmount() } }
         })
         const scope = ctx.configForms.get(namespace)
         const form = new SettingsFormModel(scope, specs)

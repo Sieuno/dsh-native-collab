@@ -70,8 +70,40 @@ async function bench(t, { writable = true, reject = false, config = {} } = {}) {
   })
   let withdraw, contribution
   const headers = new Map(), calls = []
+  let failRemoteRead = false
   const owner = native.ctx.extend({ invocation: { peer: { principal: { kind: 'owner' } } } }).get('collabEnhancements')
-  client.apply({
+  const remote = {
+    async $mount(value) { contribution = value; return () => { contribution = undefined } },
+  }
+  const transport = {
+    async readCreationPolicy(...args) { calls.push(args); return { ok: true, value: await owner.readCreationPolicy(...args) } },
+    async setCreationPolicy(...args) { calls.push(args); return { ok: true, value: await owner.setCreationPolicy(...args) } },
+  }
+  function scopedRemote(grants) {
+    return new Proxy(remote, {
+      get(target, key) {
+        if (key !== 'collabEnhancements') return Reflect.get(target, key)
+        if (!grants.includes('remote.collabEnhancements')) {
+          throw new Error('cannot get property "remote.collabEnhancements" without inject')
+        }
+        if (failRemoteRead) throw new Error('client Remote disconnected')
+        return contribution ? transport : undefined
+      },
+    })
+  }
+  const context = {
+    inject(grants, mount) {
+      assert.equal(contribution?.package, '@sieuno/dsh-native-collab', 'mount before granting namespace access')
+      const children = []
+      const result = mount({ ...context, remote: scopedRemote(grants), effect(effect) {
+        const off = context.effect(effect)
+        children.push(off)
+        return off
+      } })
+      return Object.assign(Promise.resolve(result), {
+        dispose: async () => { for (const off of children.reverse()) await off() },
+      })
+    },
     effect(effect) {
       const value = effect()
       if (value?.next) {
@@ -82,13 +114,7 @@ async function bench(t, { writable = true, reject = false, config = {} } = {}) {
       effects.push(value); return value
     },
     locale: { register(_namespace, value) { dictionaries = value; return () => {} } },
-    remote: {
-      async $mount(value) { contribution = value; return () => { contribution = undefined } },
-      collabEnhancements: {
-        async readCreationPolicy(...args) { calls.push(args); return { ok: true, value: await owner.readCreationPolicy(...args) } },
-        async setCreationPolicy(...args) { calls.push(args); return { ok: true, value: await owner.setCreationPolicy(...args) } },
-      },
-    },
+    remote: scopedRemote([]),
     configForms: {
       get(ns) { assert.equal(ns, 'dsh-native-collab-ui'); return scope },
       whileServed(namespaces, mount) { assert.deepEqual(Array.from(namespaces), ['dsh-native-collab-ui']); withdraw = mount(); return () => withdraw() },
@@ -103,7 +129,8 @@ async function bench(t, { writable = true, reject = false, config = {} } = {}) {
         registration = { options, component }; return () => { registration = undefined }
       },
     },
-  })
+  }
+  client.apply(context)
   t.after(async () => { for (const off of effects.reverse()) await (await off)() })
   await settled()
   const face = registration.options.inject()
@@ -113,6 +140,7 @@ async function bench(t, { writable = true, reject = false, config = {} } = {}) {
   }, useNativeCollabForm: select => select(face.hooks.nativeCollabForm.getSnapshot()) })
   const controls = () => registration.component(props()).props.children[0].props.children
   return { native, face, writes, controls, dictionaries, scope, headers, contribution, calls,
+    setTransportFailure(value) { failRemoteRead = value },
     advanceRevision() { revision++; for (const listener of listeners) listener() },
     flushNumber: async () => {
       for (const [id, callback] of timers) { timers.delete(id); void callback() }
@@ -143,6 +171,13 @@ test('conversation header actions read and change the target session through the
   assert.deepEqual(await actions.readCreation('child', signal), { blocked: false, inherited: true })
   assert.deepEqual(await actions.readCreation('other', signal), { blocked: false, inherited: false })
   assert.deepEqual(b.calls, [['lead', signal], ['lead', true], ['child', signal], ['other', signal]])
+  b.setTransportFailure(true)
+  await assert.rejects(actions.readCreation('lead', signal), /client Remote disconnected/)
+  await assert.rejects(actions.setCreation('lead', false), /client Remote disconnected/)
+  assert.equal(b.headers.size, 2, 'a transport failure does not withdraw either shared slot')
+  b.setTransportFailure(false)
+  assert.deepEqual(await hero.options.inject().readCreation('lead', signal), { blocked: true, inherited: false })
+  assert.deepEqual(await actions.readCreation('other', signal), { blocked: false, inherited: false })
   const [read, write] = b.contribution.descriptors
   assert.equal(read.parameters[0].codec.create().parse('lead'), 'lead')
   assert.throws(() => read.parameters[0].codec.create().parse(''))

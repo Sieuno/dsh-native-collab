@@ -58,43 +58,63 @@ export async function accessChildModel(manager, request, signal, write) {
     return { selected, asOfSeq: session.seq - 1 }
   }
   // Never seize an attached Session from another owner or materialize a child just to change metadata.
-  if (ctx.agents.get(id) !== undefined || ctx.get('sessions')?.get(id) !== undefined) throw busy(id)
-  const persistence = manager.requirePersistence()
-  const access = write ? 'write' : 'read'
-  let handle
-  try { handle = await persistence.open(id, access, { signal }) }
-  catch (error) {
-    if (error instanceof SessionAlreadyOwnedError) throw busy(id)
-    if (error instanceof SessionPersistenceNotFoundError) throw unavailable(id)
-    throw error
+  function assertUnattached() {
+    signal.throwIfAborted()
+    if (ctx.agents.get(id) !== undefined || ctx.get('sessions')?.get(id) !== undefined) throw busy(id)
   }
-  await using owned = handle
-  const { header, inheritedEventCount } = owned
-  if (header.id !== id || header.origin !== 'subagent' || header.parentSession === undefined || header.parentSession === id) throw unavailable(id)
-  const { events } = await owned.read(0, undefined, { signal })
-  const descriptor = foldSubagentDescriptor(events.slice(inheritedEventCount))
-  if (descriptor?.mode !== 'continuable') throw unavailable(id)
-  const listed = await manager.requireSessionQuery().inspectSession(header.parentSession,
-    session => host.catalogOf(session).some(entry => entry.id === id && entry.mode === 'continuable'), signal)
-  if (!listed) throw unavailable(id)
-  signal.throwIfAborted()
-  const fold = modelSelectionProjectionDefinition
-  const state = events.reduce((state, event) => fold.apply(state, event), fold.init(header))
-  const recorded = fold.wire.view(state).next
-  const asOfSeq = events.length - 1
-  if (!write) {
-    const initial = descriptor.agentProvider && descriptor.agentModel ? route({
-      provider: descriptor.agentProvider, model: descriptor.agentModel, reasoningEffort: descriptor.agentReasoningEffort,
-    }) : null
-    return { selection: recorded ?? initial, asOfSeq }
+  assertUnattached()
+  const persistence = manager.requirePersistence()
+  async function open(access) {
+    try { return await persistence.open(id, access, { signal }) }
+    catch (error) {
+      if (error instanceof SessionAlreadyOwnedError) throw busy(id)
+      if (error instanceof SessionPersistenceNotFoundError) throw unavailable(id)
+      throw error
+    }
+  }
+  async function inspect(handle, expectedParent) {
+    const { header, inheritedEventCount } = handle
+    const parent = header.parentSession
+    if (header.id !== id || header.origin !== 'subagent' || parent === undefined || parent === id
+      || (expectedParent !== undefined && parent !== expectedParent)) throw unavailable(id)
+    const { events } = await handle.read(0, undefined, { signal })
+    const descriptor = foldSubagentDescriptor(events.slice(inheritedEventCount))
+    if (descriptor?.mode !== 'continuable') throw unavailable(id)
+    const listed = await manager.requireSessionQuery().inspectSession(parent,
+      session => host.catalogOf(session).some(entry => entry.id === id && entry.mode === 'continuable'), signal)
+    if (!listed) throw unavailable(id)
+    assertUnattached()
+    return { header, events, descriptor }
+  }
+  function recordedSelection(header, events) {
+    const fold = modelSelectionProjectionDefinition
+    const state = events.reduce((state, event) => fold.apply(state, event), fold.init(header))
+    return fold.wire.view(state).next
+  }
+
+  let parent
+  {
+    // A write open may publish a historical format migration. Authorize using
+    // only read access, and release the reader before claiming a write lease.
+    await using reader = await open('read')
+    const { header, events, descriptor } = await inspect(reader)
+    if (!write) {
+      const initial = descriptor.agentProvider && descriptor.agentModel ? route({
+        provider: descriptor.agentProvider, model: descriptor.agentModel, reasoningEffort: descriptor.agentReasoningEffort,
+      }) : null
+      return { selection: recordedSelection(header, events) ?? initial, asOfSeq: events.length - 1 }
+    }
+    parent = header.parentSession
   }
   const selected = await validateSelection(ctx, request, signal)
-  signal.throwIfAborted()
-  if (ctx.agents.get(id) !== undefined || ctx.get('sessions')?.get(id) !== undefined) throw busy(id)
-  if (sameRoute(recorded, selected)) return { selected, asOfSeq }
-  await owned.append([{ type: 'model/selection', data: selected, seq: events.length, time: Date.now() }], { signal })
+  assertUnattached()
+  await using writer = await open('write')
+  assertUnattached()
+  const { header, events } = await inspect(writer, parent)
+  if (sameRoute(recordedSelection(header, events), selected)) return { selected, asOfSeq: events.length - 1 }
+  await writer.append([{ type: 'model/selection', data: selected, seq: events.length, time: Date.now() }], { signal })
   // Once appended, cancellation must not interrupt the durability barrier or release of ownership.
-  await owned.flush()
+  await writer.flush()
   return { selected, asOfSeq: events.length }
 }
 
@@ -103,7 +123,10 @@ export function installModelPreviewRemote(ctx, manager) {
   ctx.plugin(class extends TypertRemoteService {
     constructor(scope) {
       super(scope, 'subagentModelPreview')
-      scope.inject(['typert'], owner => { owner.typert.remotes.register(modelRemote()) })
+      scope.inject(['typert'], owner => {
+        const { package: name, descriptors: invocations } = modelRemote()
+        owner.typert.register({ package: name, face: 'host', schemas: [], model: { services: [], events: [], objects: [] }, invocations })
+      })
     }
     readModel(request, signal) { return this.invokeModel(request, signal, false) }
     selectModel(request, signal) { return this.invokeModel(request, signal, true) }

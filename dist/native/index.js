@@ -19,7 +19,15 @@ export default class NativeCollab extends TypertRemoteService {
         assertNativeHost();
         this.creation = new CreationPolicy(ctx);
         const creation = this.creation;
-        ctx.inject(['typert'], scope => { scope.typert.remotes.register(creationRemote()); });
+        ctx.inject(['typert'], scope => {
+            const { package: name, descriptors: invocations } = creationRemote();
+            // The protocol-only SDK contract omits this concrete Host registry method.
+            const registry = scope.typert;
+            if (!('register' in registry) || typeof registry.register !== 'function') {
+                throw new Error('Subagent creation controls require the Host Typert registry');
+            }
+            registry.register({ package: name, face: 'host', schemas: [], model: { services: [], events: [], objects: [] }, invocations });
+        });
         const current = () => preferences(config);
         current();
         const messages = new MessagePolicy(ctx, current);
@@ -69,6 +77,10 @@ export default class NativeCollab extends TypertRemoteService {
             }
             return spawn ? { ...value, modelSelection: true, modelDiscovery: true } : raw;
         }, { global: true, prepend: true });
+    }
+    /** Internal admission check for the pinned native manager. No RPC exposes this method. */
+    assertCreationAllowed(creatorChain) {
+        this.creation.assertAllowed(creatorChain);
     }
     readCreationPolicy(sessionId, signal) {
         this.assertOwner();

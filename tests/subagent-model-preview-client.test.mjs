@@ -136,20 +136,26 @@ function clientFixture(code, { mountFailure = false, grantFailure = false, child
   }
   namespaces.set('commandUi', { register: spec => registrations.push({ kind: 'command', spec }) })
 
-  const document = {
+  const document = Object.assign(new EventTarget(), {
+    visibilityState: 'visible',
     querySelector: () => null,
     createElement: () => ({ dataset: {} }),
     head: { appendChild(style) { styles.push(style) } },
-  }
+  })
+  const intervals = new Map()
+  let registration
+  const window = Object.assign(new EventTarget(), { __ModuleLoader__: { load(record) { registration = record } } })
   const externalModules = {
     '@deepseek-ai/dsh-client-ui-primitives': {},
     '@deepseek-ai/cordis': { Service: class { constructor(ctx, name) { this.ctx = ctx; ctx[name] = this } } },
     '@deepseek-ai/dsh-client-store': { createSnapshotStore: snapshot },
     'react/jsx-runtime': {}, react: {}, 'react-dom': {},
   }
-  let registration
-  runInNewContext(code, { document, AbortController, queueMicrotask,
-    window: { __ModuleLoader__: { load(record) { registration = record } } }, console: { warn: (...args) => notices.push(args) } })
+  runInNewContext(code, { document, window, AbortController, AbortSignal, queueMicrotask,
+    setInterval(callback, ms) { const id = Symbol(); intervals.set(id, { callback, ms }); return id },
+    clearInterval: id => intervals.delete(id),
+    console: { warn: (...args) => notices.push(args) },
+  })
   assert.equal(registration.id, PREVIEW_CLIENT_PACKAGE)
   assert.equal(styles.length, 0, 'registering a factory is lazy')
   const plugin = registration.factory(name => {
@@ -172,6 +178,13 @@ function clientFixture(code, { mountFailure = false, grantFailure = false, child
   }
   return { plugin, ctx, registrations, calls, mount, notices, styles, add, sessionDisposers,
     reset: () => handlers.get('connection/reset')(),
+    poll() { for (const { callback } of [...intervals.values()]) callback() },
+    pollingIntervals: () => [...intervals.values()].map(({ ms }) => ms),
+    visible(value) {
+      document.visibilityState = value ? 'visible' : 'hidden'
+      document.dispatchEvent(new Event('visibilitychange'))
+    },
+    focus: () => window.dispatchEvent(new Event('focus')),
   }
 }
 
@@ -262,34 +275,41 @@ const tick = () => new Promise(resolve => setImmediate(resolve))
 const readReply = (selection, asOfSeq) => ({ ok: true, value: { selection, asOfSeq } })
 const selectReply = (selected, asOfSeq) => ({ ok: true, value: { selected, asOfSeq } })
 
-test('reads the cold descriptor, refreshes on picker open, and merges native frames and receipts by sequence', { skip: skipWithoutFixture }, async () => {
-  const initialRead = Promise.withResolvers(), refresh = Promise.withResolvers()
+test('coalesces child reads, refetches after native invalidation, and orders only Host cursors', { skip: skipWithoutFixture }, async () => {
+  const initialRead = Promise.withResolvers(), refresh = Promise.withResolvers(), afterFrame = Promise.withResolvers()
   const firstSwitch = Promise.withResolvers(), latestSwitch = Promise.withResolvers()
-  const reads = [initialRead.promise, refresh.promise], switches = [firstSwitch.promise, latestSwitch.promise]
+  const thirdSelection = { provider: 'p', model: 'third' }
+  const reads = [initialRead.promise, refresh.promise, afterFrame.promise, readReply(thirdSelection, 23)]
+  const switches = [firstSwitch.promise, latestSwitch.promise]
   const fixture = clientFixture(patchClient(await originalArtifact(), remoteFactory), {
     readResult: () => reads.shift(),
     childResult: () => switches.shift(),
   })
   const child = fixture.add('child', 'continuable')
-  const thirdSelection = { provider: 'p', model: 'third' }
   await fixture.plugin.apply(fixture.ctx)
   const [{ spec: slash }, { spec: seat }] = fixture.registrations
   const selector = seat.inject('child')
-  child.publish({ next: null }, 5)
   await tick()
-  assert.equal(fixture.calls.filter(call => call.kind === 'read').length, 1, 'opening the child reads before picker activation')
+  const readCount = () => fixture.calls.filter(call => call.kind === 'read').length
+  assert.equal(readCount(), 1, 'opening the child reads before picker activation')
   initialRead.resolve(readReply(primarySelection, 3))
   await tick()
-  assert.equal(selector.directory.getSnapshot().current, primarySelection, 'the cold descriptor, not a native null, establishes the route')
+  assert.equal(selector.directory.getSnapshot().current, primarySelection, 'the cold descriptor establishes the route')
 
   const options = slash.ui.options({ sessionId: 'child' })
   const sameRead = fixture.ctx.modelDirectories.directoryFor('child').load()
   await tick()
-  assert.equal(fixture.calls.filter(call => call.kind === 'read').length, 2, 'both surfaces coalesce in-flight reads')
+  assert.equal(readCount(), 2, 'both surfaces coalesce in-flight reads')
   child.publish({ next: thirdSelection }, 20)
+  child.publish({ next: thirdSelection }, 21)
+  assert.equal(readCount(), 2, 'projection changes do not race an in-flight read')
   refresh.resolve(readReply(primarySelection, 8))
+  await tick()
+  assert.equal(readCount(), 3, 'coalesce invalidations to one follow-up at the new cut')
+  assert.equal(selector.directory.getSnapshot().current, primarySelection, 'the projection is not a second authority')
+  afterFrame.resolve(readReply(thirdSelection, 10))
   await Promise.all([options, sameRead])
-  assert.equal(selector.directory.getSnapshot().current, thirdSelection, 'a stale cold reply cannot displace a newer native projection')
+  assert.equal(selector.directory.getSnapshot().current, thirdSelection)
 
   const earlier = selector.select(primarySelection)
   const latest = selector.select(nextSelection)
@@ -300,11 +320,74 @@ test('reads the cold descriptor, refreshes on picker open, and merges native fra
   await earlier
   assert.equal(selector.directory.getSnapshot().pending, null)
   assert.equal(selector.directory.getSnapshot().current, nextSelection, 'a late earlier select completion cannot reverse a newer request')
-  child.publish({ next: primarySelection }, 21)
-  assert.equal(selector.directory.getSnapshot().current, nextSelection)
-  child.publish({ next: thirdSelection }, 23)
-  assert.equal(selector.directory.getSnapshot().current, thirdSelection, 'a newer native frame wins')
+  child.publish({ next: primarySelection }, 30)
+  assert.equal(selector.directory.getSnapshot().current, nextSelection, 'even a higher projection cursor does not overwrite a receipt')
+  await tick()
+  assert.equal(selector.directory.getSnapshot().current, thirdSelection, 'a newer Host state wins after the projection invalidation')
   assert.equal(selector.directory.getSnapshot().routable, false, 'the original unavailable-model state survives')
+})
+
+test('cold writes echo through synthetic projection cursors and refresh other visible windows', { skip: skipWithoutFixture }, async () => {
+  const code = patchClient(await originalArtifact(), remoteFactory)
+  let stored = primarySelection, seq = 4
+  const dependencies = {
+    readResult: () => readReply(stored, seq),
+    childResult: ({ model }) => {
+      stored = model === 'new' ? nextSelection : primarySelection
+      return selectReply(stored, ++seq)
+    },
+  }
+  const first = clientFixture(code, dependencies)
+  const second = clientFixture(code, dependencies)
+  first.add('child', 'continuable').publish({ next: primarySelection }, 5)
+  second.add('child', 'continuable').publish({ next: primarySelection }, 7)
+  second.add('main')
+  second.add('one-shot', 'one-shot')
+  const unloadFirst = await first.plugin.apply(first.ctx)
+  const unloadSecond = await second.plugin.apply(second.ctx)
+  const selector = fixture => fixture.registrations[1].spec.inject('child')
+  const a = selector(first), b = selector(second)
+  const current = seat => seat.directory.getSnapshot().current
+  a.available.subscribe(() => {})
+  const unsubscribeB = b.available.subscribe(() => {})
+  second.registrations[1].spec.inject('main').available.subscribe(() => {})
+  second.registrations[1].spec.inject('one-shot').available.subscribe(() => {})
+  await tick()
+  assert.deepEqual(second.pollingIntervals(), [10_000], 'only the mounted continuable child gets a visible-window timer')
+  assert.equal(current(a), primarySelection)
+  assert.equal(current(b), primarySelection)
+
+  await a.select(nextSelection)
+  assert.equal(current(a), nextSelection, 'the physical receipt wins immediately at an equal synthetic cursor')
+  assert.equal(current(b), primarySelection, 'the other window has not received a native frame or refreshed yet')
+  const readCount = () => second.calls.filter(call => call.kind === 'read').length
+  const before = readCount()
+  second.poll()
+  second.poll()
+  second.focus()
+  await tick()
+  assert.equal(readCount(), before + 1, 'timer and focus coalesce')
+  assert.equal(current(b), nextSelection, 'polling re-reads the saved route even under a higher synthetic cursor')
+
+  second.visible(false)
+  assert.deepEqual(second.pollingIntervals(), [])
+  const beforeHidden = readCount()
+  await a.select(primarySelection)
+  second.poll()
+  second.focus()
+  await tick()
+  assert.equal(readCount(), beforeHidden, 'the hidden tab no longer refreshes periodically or on focus')
+  second.visible(true)
+  await tick()
+  assert.equal(current(b), primarySelection, 'on becoming visible refresh immediately')
+  assert.equal(readCount(), beforeHidden + 1)
+  unsubscribeB()
+  assert.deepEqual(second.pollingIntervals(), [], 'removing the last eligible composer cancels its timer')
+  await unloadFirst()
+  assert.deepEqual(first.pollingIntervals(), [], 'revoking the preview transport cancels the running timer')
+  assert.equal(a.available.getSnapshot(), false)
+  await unloadSecond()
+  for (const fixture of [first, second]) for (const dispose of fixture.sessionDisposers) dispose()
 })
 
 test('drops old connection callbacks and aborts a cold read on reset and scope disposal', { skip: skipWithoutFixture }, async () => {
@@ -345,13 +428,14 @@ test('drops old connection callbacks and aborts a cold read on reset and scope d
   assert.equal(selector.directory.getSnapshot().current, primarySelection, 'a closed scope receives no late callback')
 })
 
-test('a failed cold read is not a null selection and picker activation retries it', { skip: skipWithoutFixture }, async () => {
+test('cold read failure is visible before the first result and preserves the last confirmed selection', { skip: skipWithoutFixture }, async () => {
   let reads = 0
   const fixture = clientFixture(patchClient(await originalArtifact(), remoteFactory), {
     readResult: () => {
       ++reads
-      if (reads === 2) throw new Error('temporary disconnect')
-      return readReply(reads === 1 ? primarySelection : nextSelection, reads === 1 ? -1 : 2)
+      if (reads === 1) return { ok: false, error: { code: 'gateway/internal', message: 'disconnected' } }
+      if (reads === 3) throw new Error('temporary disconnect')
+      return reads === 2 ? readReply(primarySelection, -1) : readReply(nextSelection, 2)
     },
   })
   fixture.add('child', 'continuable')
@@ -359,12 +443,17 @@ test('a failed cold read is not a null selection and picker activation retries i
   const [, { spec: seat }] = fixture.registrations
   const selector = seat.inject('child')
   await tick()
-  assert.equal(selector.directory.getSnapshot().current, primarySelection, 'accepts the native empty-log cursor')
+  assert.equal(selector.directory.getSnapshot().current, null)
+  assert.equal(selector.directory.getSnapshot().status, 'error')
+  assert.equal(selector.directory.getSnapshot().error, 'gateway/internal: disconnected')
   const directory = fixture.ctx.modelDirectories.directoryFor('child')
   await directory.load()
-  assert.equal(selector.directory.getSnapshot().current, primarySelection)
+  assert.equal(selector.directory.getSnapshot().current, primarySelection, 'retry accepts the native empty-log cursor')
+  assert.equal(selector.directory.getSnapshot().error, null)
   await directory.load()
-  assert.equal(reads, 3)
+  assert.equal(selector.directory.getSnapshot().current, primarySelection, 'do not replace a known selection with a failed read')
+  await directory.load()
+  assert.equal(reads, 4)
   assert.equal(selector.directory.getSnapshot().current, nextSelection)
 })
 

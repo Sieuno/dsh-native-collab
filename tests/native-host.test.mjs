@@ -159,13 +159,13 @@ test('creation restriction reaches real child requests without stopping an exist
   assert.deepEqual(f.parent.session.snapshotEvents(), beforeToggle, 'switch does not append a user instruction')
   assert.deepEqual(await policy.readCreationPolicy(childId, signal), { blocked: false, inherited: true })
   const denied = await f.call('subagent', { description: 'Another child', prompt: 'Should not start' })
-  assert.equal(denied.error.message, 'Creating new subagents is disabled by the user for this session. Reuse existing subagents if available, handle the work directly, or ask the user how to proceed.')
+  assert.equal(denied.error.message, '用户已禁止使用子代理，请按照和用户的约定或询问用户如何派发任务。')
   const next = f.completed()
   const before = f.adapter.requests.length
   assert.equal((await f.call('send_message', { agent: 'reviewer', message: 'Use the same child' })).isError, false)
   assert.equal((await next).id, childId)
   await f.parent.whenIdle()
-  const notice = 'The user has disabled creating new subagents for this session. Existing subagents can still be used.'
+  const notice = '用户已禁止新建子代理。'
   const admitted = f.adapter.requests.slice(before)
   assert.ok(admitted.some(request => request.model === 'fast' && JSON.stringify(request.messages).includes(notice)), 'cold child receives the transient fact')
   assert.ok(admitted.some(request => request.model === 'base' && JSON.stringify(request.messages).includes(notice)), 'root receives the same fact')

@@ -24,8 +24,8 @@ test('user-only creation policy inherits down a subtree, but never blocks reuse 
   const f = await using(t, { modelSource: 'all' })
   const signal = new AbortController().signal
   const owner = f.ctx.extend({ invocation: { peer: { principal: { kind: 'owner' } } } }).get('collabEnhancements')
-  const denial = 'Creating new subagents is disabled by the user for this session. Reuse existing subagents if available, handle the work directly, or ask the user how to proceed.'
-  const notice = 'The user has disabled creating new subagents for this session. Existing subagents can still be used.'
+  const denial = '用户已禁止使用子代理，请按照和用户的约定或询问用户如何派发任务。'
+  const notice = '用户已禁止新建子代理。'
   const contextNotice = async agent => (await f.ctx.systemPrompt.assemble({ agent, scope: agent })).contexts
     .find(item => item.name === 'native-collab:subagent-creation')?.text
   assert.throws(() => f.ctx.get('collabEnhancements').setCreationPolicy('lead', true, signal), /available only to the user/)
@@ -55,7 +55,14 @@ test('user-only creation policy inherits down a subtree, but never blocks reuse 
     assert.equal(result.error.message, denial)
   }
   assert.equal(f.starts.length, 0)
+  const peerContext = { agent: f.peer, scope: f.peer, signal }
+  await owner.setCreationPolicy('child', false, signal)
+  const beforeFirstToggle = await f.ctx.systemPrompt.assemble(peerContext)
+  assert.equal(beforeFirstToggle.contexts.find(item => item.name === 'native-collab:subagent-creation')?.text, '')
   await owner.setCreationPolicy('lead', true, signal)
+  const admission = f.ctx.systemPrompt.refreshContext(beforeFirstToggle, peerContext)
+  assert.equal(admission.contexts.find(item => item.name === 'native-collab:subagent-creation')?.text, notice)
+  await owner.setCreationPolicy('child', true, signal)
   assert.equal((await f.call('subagent', create)).error.message, denial)
   assert.equal(await contextNotice(f.peer), notice)
   assert.equal((await f.call('send_message', { agent: 'peer', message: 'Keep working on the existing task' })).isError, false)
@@ -86,7 +93,7 @@ test('a user can block creation while the official tool is validating its model 
     await owner.setCreationPolicy('lead', true, new AbortController().signal)
   } finally { release.resolve() }
   const result = await pending
-  assert.equal(result.error.message, 'Creating new subagents is disabled by the user for this session. Reuse existing subagents if available, handle the work directly, or ask the user how to proceed.')
+  assert.equal(result.error.message, '用户已禁止使用子代理，请按照和用户的约定或询问用户如何派发任务。')
   assert.equal(f.starts.length, 0)
 })
 

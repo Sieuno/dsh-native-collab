@@ -18,8 +18,9 @@ import * as Persistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { SubagentError } from '@deepseek-ai/dsh-subagent'
 import * as Spawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
 import SessionQuery from '@deepseek-ai/dsh-session-query'
-import { patchHost, HOST_TARGET } from '../compat/subagent-model-preview/patch-host.mjs'
+import { patchHost, HOST_PACKAGE, HOST_TARGET } from '../compat/subagent-model-preview/patch-host.mjs'
 import { modelRemote } from '../compat/subagent-model-preview/model-remote.mjs'
+import { accessChildModel } from '../compat/subagent-model-preview/model-host.mjs'
 
 class Query extends SessionQuery {
   searchSessions() { throw new Error('Search is outside this test') }
@@ -61,7 +62,7 @@ async function boot(t, root, Runtime) {
       defaultDirectory: root, get: session => session.header.cwd ?? root,
       ensure: async () => root, set: async (_agent, cwd) => cwd,
     })
-    scope.provide('typert', { remotes: { register: value => { registered.push(value); return () => {} } } })
+    scope.provide('typert', { register: value => { registered.push(value); return () => {} } })
   })
   await ctx.plugin(Persistence, { root })
   await ctx.plugin(AgentLoop, { agents: [] })
@@ -103,6 +104,7 @@ async function runtime(t) {
 
 test('wire codecs isolate owner-only child requests and use actual sequence cursors', () => {
   const { package: pkg, descriptors: [read, select] } = modelRemote()
+  assert.notEqual(pkg, HOST_PACKAGE, 'the supplemental RPC face must not collide with the Loader’s native Host face')
   assert.equal(read.id, `${pkg}#subagentModelPreview/readModel`)
   const parse = select.parameters[0].codec.create().parse
   const args = { childSessionId: 'child', provider: 'fixture', model: 'next', reasoningEffort: 'high' }
@@ -111,6 +113,94 @@ test('wire codecs isolate owner-only child requests and use actual sequence curs
   assert.throws(() => parse({ ...args, reasoningEffort: false }), TypeError)
   assert.throws(() => select.result.create().parse({ selected: args, asOfSeq: 1 }), TypeError)
   assert.deepEqual(read.result.create().parse({ selection: null, asOfSeq: -1 }), { selection: null, asOfSeq: -1 })
+})
+
+const coldRequest = { childSessionId: 'cold-child', provider: 'fixture', model: 'second' }
+const coldHeader = { id: coldRequest.childSessionId, origin: 'subagent', parentSession: 'cold-parent' }
+const coldDescriptor = { type: 'subagent/descriptor', seq: 0, time: 0,
+  data: { version: 3, mode: 'continuable', provider: 'spawn', label: 'Cold child', agentProvider: 'fixture', agentModel: 'first' } }
+
+function coldManager({
+  header = coldHeader, events = [coldDescriptor], inheritedEventCount = 0, listed = true,
+  changedHeader = header, changedListing = listed, attachedOnWrite = false,
+} = {}) {
+  const operations = []
+  let writerOpen = false, readerOpen = false
+  const llm = {
+    listProviders: () => [{ id: 'fixture' }],
+    listModels: async () => [{ id: 'second' }],
+    async resolveCallConfig() { operations.push('validate-route') },
+  }
+  const manager = {
+    ctx: {
+      agents: { get() {} },
+      get: name => name === 'llm' ? llm : name === 'sessions'
+        ? { get: () => writerOpen && attachedOnWrite ? {} : undefined } : undefined,
+    },
+    resident: new Map(),
+    host: { catalogOf: authorized => authorized ? [{ id: coldHeader.id, mode: 'continuable' }] : [] },
+    requireSessionQuery: () => ({ async inspectSession(parent, inspect) {
+      operations.push(`catalog:${parent}`)
+      return inspect(writerOpen ? changedListing : listed)
+    } }),
+    requirePersistence: () => ({ async open(id, mode) {
+      assert.equal(id, coldHeader.id)
+      operations.push(`open:${mode}`)
+      if (mode === 'read') readerOpen = true
+      else {
+        assert.equal(readerOpen, false, 'release the read handle before acquiring the write lease')
+        writerOpen = true
+      }
+      return {
+        header: writerOpen ? changedHeader : header,
+        inheritedEventCount,
+        async read() { operations.push(`read:${mode}`); return { events } },
+        async append(rows) { operations.push(['append', rows[0].seq, rows[0].data.model]) },
+        async flush() { operations.push('flush') },
+        async [Symbol.asyncDispose]() {
+          operations.push(`close:${mode}`)
+          if (mode === 'read') readerOpen = false
+          else writerOpen = false
+        },
+      }
+    } }),
+  }
+  return { manager, operations }
+}
+
+test('cold writes reject unauthorized sessions before any write open or route validation', async () => {
+  for (const [options, expected] of [
+    [{ header: { ...coldHeader, origin: 'user' } }, ['open:read', 'close:read']],
+    [{ inheritedEventCount: 1 }, ['open:read', 'read:read', 'close:read']],
+    [{ events: [{ ...coldDescriptor, data: { version: 3, mode: 'one-shot', provider: 'spawn' } }] },
+      ['open:read', 'read:read', 'close:read']],
+    [{ listed: false }, ['open:read', 'read:read', 'catalog:cold-parent', 'close:read']],
+  ]) {
+    const { manager, operations } = coldManager(options)
+    await assert.rejects(accessChildModel(manager, coldRequest, signal(), true), /requires an accepted/)
+    assert.deepEqual(operations, expected)
+  }
+  const { manager, operations } = coldManager()
+  await assert.rejects(accessChildModel(manager, { ...coldRequest, model: 'unlisted' }, signal(), true), /available model/)
+  assert.deepEqual(operations, ['open:read', 'read:read', 'catalog:cold-parent', 'close:read'])
+})
+
+test('cold writes revalidate identity, catalog and attachment after claiming the write lease', async () => {
+  const prefix = ['open:read', 'read:read', 'catalog:cold-parent', 'close:read', 'validate-route', 'open:write']
+  for (const [options, error, expected] of [
+    [{ changedHeader: { ...coldHeader, parentSession: 'different-parent' } }, /requires an accepted/, ['close:write']],
+    [{ changedListing: false }, /requires an accepted/, ['read:write', 'catalog:cold-parent', 'close:write']],
+    [{ attachedOnWrite: true }, /changing runtime ownership/, ['close:write']],
+  ]) {
+    const { manager, operations } = coldManager(options)
+    await assert.rejects(accessChildModel(manager, coldRequest, signal(), true), error)
+    assert.deepEqual(operations, [...prefix, ...expected])
+  }
+  const { manager, operations } = coldManager()
+  const receipt = await accessChildModel(manager, coldRequest, signal(), true)
+  assert.deepEqual(receipt, { selected: { provider: 'fixture', model: 'second' }, asOfSeq: 1 })
+  assert.deepEqual(operations, [...prefix,
+    'read:write', 'catalog:cold-parent', ['append', 1, 'second'], 'flush', 'close:write'])
 })
 
 test('pinned native overlay changes a running and cold local child only, and survives Host restart', { timeout: 30000 }, async t => {

@@ -1,6 +1,8 @@
 /** Wire contribution shared by the generated Host and Client packages. */
 export function modelRemote() {
-  const pkg = '@sieuno/dsh-subagent-model-preview'
+  // The Loader already registers the overlay package's native subagent Host face.
+  // Own the separately mounted preview methods under a distinct contribution key.
+  const pkg = '@sieuno/dsh-subagent-model-preview-rpc'
   const codec = (typeSymbol, parse) => ({ mode: 'strict', typeSymbol, create: () => ({ parse }) })
   const record = (value, keys) => {
     if (value === null || typeof value !== 'object' || Array.isArray(value)

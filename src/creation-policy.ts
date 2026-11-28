@@ -6,8 +6,8 @@ import type {} from '@deepseek-ai/dsh-subagent'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tools'
 
-export const CREATION_DENIED = 'Creating new subagents is disabled by the user for this session. Reuse existing subagents if available, handle the work directly, or ask the user how to proceed.'
-const NOTICE = 'The user has disabled creating new subagents for this session. Existing subagents can still be used.'
+export const CREATION_DENIED = '用户已禁止使用子代理，请按照和用户的约定或询问用户如何派发任务。'
+const NOTICE = '用户已禁止新建子代理。'
 const NOTICE_KEY = 'native-collab:subagent-creation'
 const CREATION_TOOLS = new Set(['subagent', 'subagent_fork', 'subagent_oar'])
 
@@ -28,13 +28,16 @@ export class CreationPolicy {
     ctx.inject(['systemPrompt'], scope => {
       // Host runtime snapshots supersede the previous fact when the restriction is removed.
       scope.systemPrompt.context({
-        name: NOTICE_KEY, order: scope.systemPrompt.getSectionOrder('TOOL_SUBAGENT'), interpolate: false, required: true,
+        name: NOTICE_KEY, order: scope.systemPrompt.getContextOrder('SUBAGENT_DELEGATION'), interpolate: false, required: true,
         text: ({ agent }) => agent && this.isBlocked(this.known.get(agent) ?? [agent.id]) ? NOTICE : '',
       })
       scope.on('system-prompt/assemble', async (_assembly, context, next) => {
         const { agent, signal } = context
-        // Prime cold creator ancestry before rendering the transient runtime fact.
-        if (agent && this.blocked.size > 0) await this.agentLineage(agent, signal)
+        // Request admission can refresh the fact synchronously after the first toggle.
+        if (agent?.session.header.origin === 'subagent' && !this.known.has(agent)) {
+          try { await this.agentLineage(agent, signal) }
+          catch { signal?.throwIfAborted() } // An unavailable ancestor must not prevent reusing the child.
+        }
         const result = await next()
         if (!agent) return result
         const text = this.isBlocked(this.known.get(agent) ?? [agent.id]) ? NOTICE : ''
@@ -81,6 +84,11 @@ export class CreationPolicy {
     if (blocked) this.blocked.add(sessionId)
     else this.blocked.delete(sessionId)
     return this.snapshot(lineage)
+  }
+
+  /** Read-only admission at a native creation boundary with verified ancestry. */
+  assertAllowed(creatorChain: readonly SessionId[]): void {
+    if (this.isBlocked(creatorChain)) throw new Error(CREATION_DENIED)
   }
 
   async denies(agent: Agent, signal: AbortSignal): Promise<boolean> {

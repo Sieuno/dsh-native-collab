@@ -31,7 +31,21 @@ import { accessChildModel, installModelPreviewRemote } from "./model-host.mjs";`
   replace('var SubagentManager = class {', `var SubagentManager = class {
 	selectPreviewModel(request, signal, write) {
 		return this.locks.run(request.childSessionId, () => accessChildModel(this, request, signal, write));
+	}
+	assertPreviewCreation(ancestors, signal) {
+		signal.throwIfAborted();
+		this.ctx.get("collabEnhancements")?.assertCreationAllowed(ancestors);
 	}`)
+  // New work sees the native verified creator chain. Restoration and delivery do not enter these paths.
+  replace('\t\tconst reservation = this.reserveName(parent, spec.name);', '\t\tthis.assertPreviewCreation(ancestry.ancestors, spec.signal);\n\t\tconst reservation = this.reserveName(parent, spec.name);')
+  replace('\t\t\t\tconst activation = await this.materialize({\n\t\t\t\t\tkind: "local",\n\t\t\t\t\tchildId,\n\t\t\t\t\tprovider: spec.provider,', '\t\t\t\tthis.assertPreviewCreation(ancestry.ancestors, signal);\n\t\t\t\tconst activation = await this.materialize({\n\t\t\t\t\tkind: "local",\n\t\t\t\t\tchildId,\n\t\t\t\t\tprovider: spec.provider,')
+  replace('\t\t\t\t\tauthorize: () => {\n\t\t\t\t\t\tthis.assertAdmitting(parent);\n\t\t\t\t\t}\n\t\t\t\t}, ancestry.root, () => {', '\t\t\t\t\tauthorize: () => {\n\t\t\t\t\t\tthis.assertAdmitting(parent);\n\t\t\t\t\t\tthis.assertPreviewCreation(ancestry.ancestors, signal);\n\t\t\t\t\t}\n\t\t\t\t}, ancestry.root, () => {')
+  replace('\t\tconst reservation = delivery === "parent" ? this.reserveName(parent, requestedName) : void 0;', '\t\tthis.assertPreviewCreation(ancestry.ancestors, spec.signal);\n\t\tconst reservation = delivery === "parent" ? this.reserveName(parent, requestedName) : void 0;')
+  replace('start: (signal) => start({\n\t\t\t\t\t\t...request,\n\t\t\t\t\t\tcwd,\n\t\t\t\t\t\tsignal\n\t\t\t\t\t})', `start: (signal) => {
+						this.assertPreviewCreation(ancestry.ancestors, signal);
+						return start({ ...request, cwd, signal });
+					}`)
+  replace('\t\t\t\tif (reservation !== void 0) establishExternalCatalogChild(', '\t\t\t\tthis.assertPreviewCreation(ancestry.ancestors, signal);\n\t\t\t\tif (reservation !== void 0) establishExternalCatalogChild(')
   replace('\t\t\t\tif (inputs.outputSchema !== void 0) structured =', `				if (create === void 0 || create.descriptor.mode === "continuable") installModelSelection(childCtx);
 				if (inputs.outputSchema !== void 0) structured =`)
   replace('async assertImageCapable(agent, signal) {\n\t\tconst { provider, model } = agent.options;', `async assertImageCapable(agent, signal) {

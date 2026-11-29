@@ -5,6 +5,7 @@ import type {} from '@deepseek-ai/dsh-session-query'
 import type {} from '@deepseek-ai/dsh-subagent'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tools'
+import { CreationPolicyStore } from './creation-policy-store.ts'
 
 export const CREATION_DENIED = '用户已禁止使用子代理，请按照和用户的约定或询问用户如何派发任务。'
 const NOTICE = '用户已禁止新建子代理。'
@@ -13,12 +14,16 @@ const CREATION_TOOLS = new Set(['subagent', 'subagent_fork', 'subagent_oar'])
 
 /** The user's per-session restrictions, owned by this Host plugin instance. */
 export class CreationPolicy {
-  private readonly blocked = new Set<SessionId>()
   private readonly known = new WeakMap<Agent, readonly SessionId[]>()
+  private readonly store = new CreationPolicyStore()
   private closed = false
 
   constructor(private readonly ctx: Context) {
-    ctx.effect(() => () => { this.closed = true; this.blocked.clear() })
+    ctx.effect(() => () => { this.closed = true })
+    // Warm the cache, but do not assume this effect finishes before a creation request.
+    void this.store.ready().catch(error => {
+      if (!this.closed) ctx.logger.warn('Could not load subagent creation policy', error)
+    })
     ctx.on('tools/pre-execute', async (exec, next) => {
       if (exec.agent && CREATION_TOOLS.has(exec.name) && await this.denies(exec.agent, exec.signal)) {
         return { kind: 'deny', reason: CREATION_DENIED }
@@ -34,9 +39,11 @@ export class CreationPolicy {
       scope.on('system-prompt/assemble', async (_assembly, context, next) => {
         const { agent, signal } = context
         // Request admission can refresh the fact synchronously after the first toggle.
-        if (agent?.session.header.origin === 'subagent' && !this.known.has(agent)) {
-          try { await this.agentLineage(agent, signal) }
-          catch { signal?.throwIfAborted() } // An unavailable ancestor must not prevent reusing the child.
+        if (agent) {
+          try {
+            await this.store.ready()
+            if (agent.session.header.origin === 'subagent' && !this.known.has(agent)) await this.agentLineage(agent, signal)
+          } catch { signal?.throwIfAborted() } // Storage or ancestry failures must not prevent reusing the child.
         }
         const result = await next()
         if (!agent) return result
@@ -74,35 +81,50 @@ export class CreationPolicy {
   }
 
   async read(sessionId: SessionId, signal?: AbortSignal): Promise<{ blocked: boolean; inherited: boolean }> {
-    return this.snapshot(await this.lineage(await this.header(sessionId, signal), signal))
+    const lineage = await this.lineage(await this.header(sessionId, signal), signal)
+    const saved = await this.store.refresh()
+    signal?.throwIfAborted()
+    return this.snapshot(lineage, saved)
   }
 
   async set(sessionId: SessionId, blocked: boolean, signal?: AbortSignal): Promise<{ blocked: boolean; inherited: boolean }> {
     const lineage = await this.lineage(await this.header(sessionId, signal), signal)
     signal?.throwIfAborted()
     if (this.closed) throw new Error('Subagent creation controls are unavailable')
-    if (blocked) this.blocked.add(sessionId)
-    else this.blocked.delete(sessionId)
-    return this.snapshot(lineage)
+    return this.snapshot(lineage, await this.store.set(sessionId, blocked, signal))
   }
 
-  /** Read-only admission at a native creation boundary with verified ancestry. */
+  /** Await durable policy inside native startup before its synchronous admission checks. */
+  async prepareAdmission(creatorChain: readonly SessionId[], signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    await this.store.refresh()
+    signal.throwIfAborted()
+    this.assertAllowed(creatorChain)
+  }
+
+  /** Read-only final admission at a native creation boundary with verified ancestry. */
   assertAllowed(creatorChain: readonly SessionId[]): void {
-    if (this.isBlocked(creatorChain)) throw new Error(CREATION_DENIED)
+    const saved = this.store.requireSnapshot()
+    if (creatorChain.some(id => saved.has(id))) throw new Error(CREATION_DENIED)
   }
 
   async denies(agent: Agent, signal: AbortSignal): Promise<boolean> {
-    if (this.blocked.size === 0) return false
-    if (this.blocked.has(agent.id)) return true
-    return this.isBlocked(await this.agentLineage(agent, signal))
+    signal.throwIfAborted()
+    const saved = await this.store.refresh()
+    signal.throwIfAborted()
+    if (saved.size === 0) return false
+    if (saved.has(agent.id)) return true
+    const lineage = await this.agentLineage(agent, signal)
+    return lineage.some(id => this.store.requireSnapshot().has(id))
   }
 
-  private snapshot([id, ...ancestors]: readonly SessionId[]) {
-    return { blocked: this.blocked.has(id!), inherited: this.isBlocked(ancestors) }
+  private snapshot([id, ...ancestors]: readonly SessionId[], saved: ReadonlySet<string>) {
+    return { blocked: saved.has(id!), inherited: ancestors.some(ancestor => saved.has(ancestor)) }
   }
 
   private isBlocked(lineage: readonly SessionId[]): boolean {
-    return lineage.some(id => this.blocked.has(id))
+    const saved = this.store.snapshot
+    return saved !== undefined && lineage.some(id => saved.has(id))
   }
 
   private async agentLineage(agent: Agent, signal?: AbortSignal): Promise<readonly SessionId[]> {

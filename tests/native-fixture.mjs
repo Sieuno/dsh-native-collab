@@ -8,13 +8,42 @@ import * as Executor from '@deepseek-ai/dsh-tool-executor-native'
 import * as Delegation from '@deepseek-ai/dsh-tool-subagent'
 import * as Control from '@deepseek-ai/dsh-tool-subagent-control'
 import NativeCollab from '../dist/native/index.js'
-import { readFile } from 'node:fs/promises'
+import { mkdtempDisposable, readFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { parse } from 'yaml'
 
 let sequence = 0
 export const text = result => result.content.map(block => block.text ?? '').join('\n')
-export async function fixture(config = {}, { startup = false, bundleEnabled = true } = {}) {
+
+// The policy captures the official DSH home when a Host plugin instance loads.
+export async function withPolicyHome(home, load) {
+  const previous = process.env.DSH_HOME
+  process.env.DSH_HOME = home
+  try { return await load() }
+  finally {
+    if (previous === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = previous
+  }
+}
+
+export async function fixture(config = {}, { startup = false, bundleEnabled = true, policyHome } = {}) {
+  const owned = policyHome ? undefined : await mkdtempDisposable(join(tmpdir(), 'native-collab-fixture-'))
   const ctx = new Context()
+  try {
+    const home = policyHome ?? owned.path
+    const value = await withPolicyHome(home, () => loadFixture(ctx, config, startup, bundleEnabled))
+    return {
+      ...value, update: patch => withPolicyHome(home, () => value.update(patch)),
+      async dispose() { try { await ctx.fiber.dispose() } finally { await owned?.remove() } },
+    }
+  } catch (error) {
+    try { await ctx.fiber.dispose() } finally { await owned?.remove() }
+    throw error
+  }
+}
+
+async function loadFixture(ctx, config, startup, bundleEnabled) {
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(Tools)
   await ctx.plugin(Executor)
@@ -103,6 +132,5 @@ export async function fixture(config = {}, { startup = false, bundleEnabled = tr
   return {
     ctx, parent, child, peer, unrelated, agents, starts, sends, preflights, state, runtime, entry, tool, fork, control, call,
     async update(patch) { await entry.update({ config: { ...entry.options.config, ...patch } }); await entry.fiber.await() },
-    async dispose() { await ctx.fiber.dispose() },
   }
 }

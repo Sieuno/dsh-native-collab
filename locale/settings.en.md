@@ -26,7 +26,7 @@ Off by default. When enabled, agents cannot call `wait_agent` to block the curre
 
 ### Block New Subagents (Per-Session)
 
-Click the **Subagents** button in any conversation header (or empty conversation view) to temporarily block creating new subagents in that conversation and its descendants. Existing subagents can still be used, and ordinary conversation forks are unaffected. Turning the switch off or restarting DSH lifts the restriction.
+The **Subagents** button shows whether new subagents are allowed and whether a block is inherited. Click it to set the restriction for the current conversation. The setting survives DSH restarts and applies only to that conversation and its subagent descendants. Existing subagent use and ordinary conversation forks are unaffected.
 
 ### Other Settings
 Subagent recursion depth and concurrency limits should be configured directly in official Subagent settings. Session-level Team mode and the task board are accessed directly via the official conversation interface.

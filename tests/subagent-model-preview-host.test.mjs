@@ -21,6 +21,8 @@ import SessionQuery from '@deepseek-ai/dsh-session-query'
 import { patchHost, HOST_PACKAGE, HOST_TARGET } from '../compat/subagent-model-preview/patch-host.mjs'
 import { modelRemote } from '../compat/subagent-model-preview/model-remote.mjs'
 import { accessChildModel } from '../compat/subagent-model-preview/model-host.mjs'
+import NativeCollab from '../dist/native/index.js'
+import { withPolicyHome } from './native-fixture.mjs'
 
 class Query extends SessionQuery {
   searchSessions() { throw new Error('Search is outside this test') }
@@ -69,6 +71,7 @@ async function boot(t, root, Runtime) {
   await ctx.plugin(Query)
   await ctx.plugin(Runtime, { maxDepth: 3, maxActiveSubagents: 3 })
   await ctx.plugin(Spawn, { providerName: 'spawn' })
+  await withPolicyHome(join(root, 'dsh-home'), () => ctx.plugin(NativeCollab))
   const adapter = new Adapter()
   ctx.llm.registerAdapter(['fixture'], adapter)
   return { ctx, adapter }
@@ -262,12 +265,18 @@ test('pinned native overlay changes a running and cold local child only, and sur
   assert.equal(historyAfter.at(-1).type, 'model/selection')
   assert.equal(historyAfter.at(-1).seq, third.asOfSeq)
   assert.deepEqual(await remote.selectModel({ ...request, provider: 'fixture', model: 'third' }, signal()), third)
+  const creation = c => c.extend({ invocation: { peer: { principal: { kind: 'owner' } } } }).get('collabEnhancements')
+  await creation(ctx).setCreationPolicy(parent.id, true, signal())
   await ctx.sessions.flush(parent.session)
   await ctx.fiber.dispose()
 
   const restarted = await boot(t, root, Runtime)
   const newCtx = restarted.ctx
   const handle = await newCtx.agents.resume({ resumeSessionId: 'root', agentOptions })
+  await assert.rejects(newCtx.subagents.startActivation({ provider: 'spawn', parent: handle.agent, label: 'blocked fixture',
+    prompt: prompt('must not start'), cwd: root, delivery: 'caller', signal: signal() }),
+  { message: '用户已禁止使用子代理，请按照和用户的约定或询问用户如何派发任务。' })
+  assert.deepEqual(await creation(newCtx).readCreationPolicy(child, signal()), { blocked: false, inherited: true })
   assert.equal((await owner(newCtx).readModel(request, signal())).selection.model, 'third')
   const nativeRemote = newCtx.extend({ invocation: { peer: { principal: { kind: 'owner' } } } }).get('subagents')
   await nativeRemote.prompt({ childSessionId: child, requestId: 'fixture-continuation',

@@ -43,6 +43,11 @@ test('single rc.5 archive contains the published runtime and the exact two pinne
   assert.equal(pkg.version, source.version)
   assert.equal(pkg.private, undefined)
   assert.equal(pkg.engines.dsh, `=${HOST_TARGET}`)
+  for (const peer of ['@deepseek-ai/dsh-atomic-write', '@deepseek-ai/dsh-home-paths']) {
+    assert.equal(pkg.peerDependencies[peer], `=${HOST_TARGET}`)
+    assert.equal(pkg.peerDependenciesMeta[peer].optional, true)
+  }
+  assert.match(get('dist/native/creation-policy-store.js').toString(), /writeFileAtomic/)
   assert.deepEqual(pkg.dependencies, Object.fromEntries(packages.map(pkg => [pkg, '0.0.0'])))
   assert.deepEqual(pkg.bundledDependencies, packages)
   assert.deepEqual(pkg.dsh.bundle.patch, ['./cordis.patch.yml', `./${overlay}`])
@@ -57,7 +62,9 @@ test('single rc.5 archive contains the published runtime and the exact two pinne
   const patch = parse(get(overlay).toString())
   assert.deepEqual(patch.slice(0, 2).map(row => [row.id, row.disabled]), [['subagent', true], ['ui-model-selection', true]])
   assert.deepEqual(patch[2].insert.map(row => row.name), packages)
-  assert.match(get(`node_modules/${HOST_PACKAGE}/index.mjs`).toString(), /assertCreationAllowed/)
+  const host = get(`node_modules/${HOST_PACKAGE}/index.mjs`).toString()
+  assert.match(host, /await collab\.prepareCreationAllowed/)
+  assert.match(host, /assertCreationAllowed/)
   assert.match(get(`node_modules/${PREVIEW_CLIENT_PACKAGE}/client.js`).toString(), /remote\.subagentModelPreview/)
 })
 

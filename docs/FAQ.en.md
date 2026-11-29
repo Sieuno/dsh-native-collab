@@ -21,7 +21,7 @@ When you want an agent in a specific conversation to handle work directly instea
 
 - **Scope**: Applies only to that conversation and its descendant subagents. Ordinary conversation forks start a separate tree and are not affected.
 - **Existing subagents keep working**: You can still message and continue existing subagents; only creating new ones (`subagent`, `subagent_fork`, etc.) is blocked.
-- **Temporary**: Stored in memory without modifying conversation history. Turning the toggle off or restarting DSH lifts the block. If a parent conversation has the block enabled, child conversations cannot override it from their own dialog.
+- **Saved per conversation**: The restriction survives DSH restarts and is not written as a conversation message. The header shows “New allowed,” “New blocked,” or “Blocked by parent.” Remove an inherited restriction in the conversation that set it. If a previous version already lost an in-memory setting, turn it on again once.
 
 ## Why is there an option to "Disable the agent wait tool"?
 

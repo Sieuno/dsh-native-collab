@@ -23,7 +23,7 @@ import Loader, { Group } from '@deepseek-ai/cordis-plugin-loader'
 import Presets from '@deepseek-ai/dsh-agent-preset-registry'
 import TeamService from '@deepseek-ai/dsh-agent-team'
 import * as TeamTools from '@deepseek-ai/dsh-tool-agent-team'
-import { text } from './native-fixture.mjs'
+import { text, withPolicyHome } from './native-fixture.mjs'
 
 class Adapter extends LlmAdapter {
   requests = []
@@ -69,7 +69,7 @@ async function host(t, { preset = false } = {}) {
   const runtime = await ctx.plugin(Subagents, { maxDepth: 3, maxActiveSubagents: 3 })
   await ctx.plugin(Spawn, { providerName: 'spawn' })
   await ctx.plugin(Fork, { providerName: 'fork' })
-  await ctx.plugin(NativeCollab, { modelSource: 'all', teamRequestLimit: 1 })
+  await withPolicyHome(resolve(root, 'dsh-home'), () => ctx.plugin(NativeCollab, { modelSource: 'all', teamRequestLimit: 1 }))
   if (preset) {
     await ctx.plugin(Loader)
     ctx.loader.builtins.group = Group

@@ -1,3 +1,4 @@
+import { CreationPolicyStore } from './creation-policy-store.js';
 export const CREATION_DENIED = '用户已禁止使用子代理，请按照和用户的约定或询问用户如何派发任务。';
 const NOTICE = '用户已禁止新建子代理。';
 const NOTICE_KEY = 'native-collab:subagent-creation';
@@ -5,12 +6,17 @@ const CREATION_TOOLS = new Set(['subagent', 'subagent_fork', 'subagent_oar']);
 /** The user's per-session restrictions, owned by this Host plugin instance. */
 export class CreationPolicy {
     ctx;
-    blocked = new Set();
     known = new WeakMap();
+    store = new CreationPolicyStore();
     closed = false;
     constructor(ctx) {
         this.ctx = ctx;
-        ctx.effect(() => () => { this.closed = true; this.blocked.clear(); });
+        ctx.effect(() => () => { this.closed = true; });
+        // Warm the cache, but do not assume this effect finishes before a creation request.
+        void this.store.ready().catch(error => {
+            if (!this.closed)
+                ctx.logger.warn('Could not load subagent creation policy', error);
+        });
         ctx.on('tools/pre-execute', async (exec, next) => {
             if (exec.agent && CREATION_TOOLS.has(exec.name) && await this.denies(exec.agent, exec.signal)) {
                 return { kind: 'deny', reason: CREATION_DENIED };
@@ -26,13 +32,15 @@ export class CreationPolicy {
             scope.on('system-prompt/assemble', async (_assembly, context, next) => {
                 const { agent, signal } = context;
                 // Request admission can refresh the fact synchronously after the first toggle.
-                if (agent?.session.header.origin === 'subagent' && !this.known.has(agent)) {
+                if (agent) {
                     try {
-                        await this.agentLineage(agent, signal);
+                        await this.store.ready();
+                        if (agent.session.header.origin === 'subagent' && !this.known.has(agent))
+                            await this.agentLineage(agent, signal);
                     }
                     catch {
                         signal?.throwIfAborted();
-                    } // An unavailable ancestor must not prevent reusing the child.
+                    } // Storage or ancestry failures must not prevent reusing the child.
                 }
                 const result = await next();
                 if (!agent)
@@ -79,36 +87,48 @@ export class CreationPolicy {
         return restore;
     }
     async read(sessionId, signal) {
-        return this.snapshot(await this.lineage(await this.header(sessionId, signal), signal));
+        const lineage = await this.lineage(await this.header(sessionId, signal), signal);
+        const saved = await this.store.refresh();
+        signal?.throwIfAborted();
+        return this.snapshot(lineage, saved);
     }
     async set(sessionId, blocked, signal) {
         const lineage = await this.lineage(await this.header(sessionId, signal), signal);
         signal?.throwIfAborted();
         if (this.closed)
             throw new Error('Subagent creation controls are unavailable');
-        if (blocked)
-            this.blocked.add(sessionId);
-        else
-            this.blocked.delete(sessionId);
-        return this.snapshot(lineage);
+        return this.snapshot(lineage, await this.store.set(sessionId, blocked, signal));
     }
-    /** Read-only admission at a native creation boundary with verified ancestry. */
+    /** Await durable policy inside native startup before its synchronous admission checks. */
+    async prepareAdmission(creatorChain, signal) {
+        signal.throwIfAborted();
+        await this.store.refresh();
+        signal.throwIfAborted();
+        this.assertAllowed(creatorChain);
+    }
+    /** Read-only final admission at a native creation boundary with verified ancestry. */
     assertAllowed(creatorChain) {
-        if (this.isBlocked(creatorChain))
+        const saved = this.store.requireSnapshot();
+        if (creatorChain.some(id => saved.has(id)))
             throw new Error(CREATION_DENIED);
     }
     async denies(agent, signal) {
-        if (this.blocked.size === 0)
+        signal.throwIfAborted();
+        const saved = await this.store.refresh();
+        signal.throwIfAborted();
+        if (saved.size === 0)
             return false;
-        if (this.blocked.has(agent.id))
+        if (saved.has(agent.id))
             return true;
-        return this.isBlocked(await this.agentLineage(agent, signal));
+        const lineage = await this.agentLineage(agent, signal);
+        return lineage.some(id => this.store.requireSnapshot().has(id));
     }
-    snapshot([id, ...ancestors]) {
-        return { blocked: this.blocked.has(id), inherited: this.isBlocked(ancestors) };
+    snapshot([id, ...ancestors], saved) {
+        return { blocked: saved.has(id), inherited: ancestors.some(ancestor => saved.has(ancestor)) };
     }
     isBlocked(lineage) {
-        return lineage.some(id => this.blocked.has(id));
+        const saved = this.store.snapshot;
+        return saved !== undefined && lineage.some(id => saved.has(id));
     }
     async agentLineage(agent, signal) {
         const known = this.known.get(agent);

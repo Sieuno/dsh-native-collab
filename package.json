@@ -59,13 +59,15 @@
     "check:authors": "node scripts/check-commit-attribution.mjs",
     "check:load": "node --import ./scripts/native-sdk-hook.mjs --test tests/native-startup.test.mjs",
     "test": "node --test tests/auto-wake.test.mjs tests/package.test.mjs tests/publication.test.mjs",
-    "test:sdk": "node --import ./scripts/native-sdk-hook.mjs --test tests/native-tools.test.mjs tests/native-startup.test.mjs tests/native-host.test.mjs tests/settings-client.test.mjs",
+    "test:sdk": "node --import ./scripts/native-sdk-hook.mjs --test tests/native-tools.test.mjs tests/native-startup.test.mjs tests/native-host.test.mjs tests/creation-policy-persistence.test.mjs tests/settings-client.test.mjs",
     "pack:release": "node scripts/pack-rc5-release.mjs"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "4.1.0",
     "@deepseek-ai/schemastery": "3.19.0",
     "@deepseek-ai/dsh-agent": "=0.2.2-rc.5",
+    "@deepseek-ai/dsh-atomic-write": "=0.2.2-rc.5",
+    "@deepseek-ai/dsh-home-paths": "=0.2.2-rc.5",
     "@deepseek-ai/dsh-llm": "=0.2.2-rc.5",
     "@deepseek-ai/dsh-session": "=0.2.2-rc.5",
     "@deepseek-ai/dsh-session-projection": "=0.2.2-rc.5",
@@ -86,6 +88,12 @@
       "optional": true
     },
     "@deepseek-ai/dsh-agent": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-atomic-write": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-home-paths": {
       "optional": true
     },
     "@deepseek-ai/dsh-llm": {

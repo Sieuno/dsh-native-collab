@@ -27,7 +27,7 @@ After installing, enabling, or disabling the plugin, **fully close and restart t
 To disable the plugin, turn off the package's master switch and restart the Profile, rather than disabling individual internal components.
 
 #### 3. Configuration & Usage
-After restarting, open this plugin's detail page under Plugins → Installed. The form contains "Subagent model source", "Automatic wake message limit", and "Disable the agent wait tool". Model source defaults to "Official default policy". Changes are saved automatically and apply to subsequent tool calls. You can also click the **Subagents** button in any conversation header to temporarily block creating new subagents in that conversation.
+After restarting, open this plugin's detail page under Plugins → Installed. The form contains "Subagent model source", "Automatic wake message limit", and "Disable the agent wait tool". Model source defaults to "Official default policy". Changes are saved automatically and apply to subsequent tool calls. The **Subagents** button in the conversation header shows the creation status. Click it to change the current conversation’s restriction; it survives DSH restarts.
 
 In a local continuable child session, use the original model picker in the composer or enter `/model`. One-shot and external child sessions do not get this entry.
 

@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 
 export async function validatePackage() {
   const pkg = JSON.parse(await readFile('package.json', 'utf8'))
-  const peers = ['cordis','schemastery', ...['agent','llm','session','session-projection','session-query','subagent','tool-subagent','tool-subagent-control','system-prompt','tools','typert-protocol','settings'].map(name => `dsh-${name}`)].map(name => `@deepseek-ai/${name}`)
+  const peers = ['cordis','schemastery', ...['agent','atomic-write','home-paths','llm','session','session-projection','session-query','subagent','tool-subagent','tool-subagent-control','system-prompt','tools','typert-protocol','settings'].map(name => `dsh-${name}`)].map(name => `@deepseek-ai/${name}`)
   if (JSON.stringify(Object.keys(pkg.peerDependencies).sort()) !== JSON.stringify(peers.sort())) throw new Error('Required host peer inventory differs')
   const files = ['dist/native/*.js','dist/client.js','locale/*.json','locale/settings.*.md','icons/subagent.svg','cordis.patch.yml','README.md','README.en.md','LICENSE','UPSTREAM.md','THIRD_PARTY_NOTICES.md','CHANGELOG.md','CONTRIBUTING.md','TESTING.md','docs/INSTALL*.md','docs/FAQ*.md']
   if (JSON.stringify([...pkg.files].sort()) !== JSON.stringify(files.sort())) throw new Error('Publish whitelist differs')

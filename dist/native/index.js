@@ -78,6 +78,10 @@ export default class NativeCollab extends TypertRemoteService {
             return spawn ? { ...value, modelSelection: true, modelDiscovery: true } : raw;
         }, { global: true, prepend: true });
     }
+    /** Load the policy before the pinned native manager starts any new Agent or external backend. */
+    prepareCreationAllowed(creatorChain, signal) {
+        return this.creation.prepareAdmission(creatorChain, signal);
+    }
     /** Internal admission check for the pinned native manager. No RPC exposes this method. */
     assertCreationAllowed(creatorChain) {
         this.creation.assertAllowed(creatorChain);

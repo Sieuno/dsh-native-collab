@@ -84,6 +84,11 @@ export default class NativeCollab extends TypertRemoteService {
     }, { global: true, prepend: true })
   }
 
+  /** Load the policy before the pinned native manager starts any new Agent or external backend. */
+  prepareCreationAllowed(creatorChain: readonly SessionId[], signal: AbortSignal): Promise<void> {
+    return this.creation.prepareAdmission(creatorChain, signal)
+  }
+
   /** Internal admission check for the pinned native manager. No RPC exposes this method. */
   assertCreationAllowed(creatorChain: readonly SessionId[]): void {
     this.creation.assertAllowed(creatorChain)

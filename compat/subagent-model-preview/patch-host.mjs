@@ -37,10 +37,16 @@ import { accessChildModel, installModelPreviewRemote } from "./model-host.mjs";`
 		this.ctx.get("collabEnhancements")?.assertCreationAllowed(ancestors);
 	}`)
   // New work sees the native verified creator chain. Restoration and delivery do not enter these paths.
-  replace('\t\tconst reservation = this.reserveName(parent, spec.name);', '\t\tthis.assertPreviewCreation(ancestry.ancestors, spec.signal);\n\t\tconst reservation = this.reserveName(parent, spec.name);')
+  // Keep native name reservation synchronous. Read the saved policy inside the
+  // tracked startup, before resolving routes or starting a backend.
+  const prepareCreation = '\n\t\t\tconst collab = this.ctx.get("collabEnhancements");\n\t\t\tif (collab !== void 0) {\n\t\t\t\tawait collab.prepareCreationAllowed(ancestry.ancestors, signal);\n\t\t\t\tthis.assertAdmitting(parent);\n\t\t\t}'
+  const trackStartup = '\t\treturn this.trackStartup(ancestry.root, spec.signal, async (signal) => {'
+  const localStartup = '\n\t\t\tconst persistence = spec.delivery'
+  replace(trackStartup + localStartup, trackStartup + prepareCreation + localStartup)
   replace('\t\t\t\tconst activation = await this.materialize({\n\t\t\t\t\tkind: "local",\n\t\t\t\t\tchildId,\n\t\t\t\t\tprovider: spec.provider,', '\t\t\t\tthis.assertPreviewCreation(ancestry.ancestors, signal);\n\t\t\t\tconst activation = await this.materialize({\n\t\t\t\t\tkind: "local",\n\t\t\t\t\tchildId,\n\t\t\t\t\tprovider: spec.provider,')
   replace('\t\t\t\t\tauthorize: () => {\n\t\t\t\t\t\tthis.assertAdmitting(parent);\n\t\t\t\t\t}\n\t\t\t\t}, ancestry.root, () => {', '\t\t\t\t\tauthorize: () => {\n\t\t\t\t\t\tthis.assertAdmitting(parent);\n\t\t\t\t\t\tthis.assertPreviewCreation(ancestry.ancestors, signal);\n\t\t\t\t\t}\n\t\t\t\t}, ancestry.root, () => {')
-  replace('\t\tconst reservation = delivery === "parent" ? this.reserveName(parent, requestedName) : void 0;', '\t\tthis.assertPreviewCreation(ancestry.ancestors, spec.signal);\n\t\tconst reservation = delivery === "parent" ? this.reserveName(parent, requestedName) : void 0;')
+  const externalStartup = '\n\t\t\tlet activation;'
+  replace(trackStartup + externalStartup, trackStartup + prepareCreation + externalStartup)
   replace('start: (signal) => start({\n\t\t\t\t\t\t...request,\n\t\t\t\t\t\tcwd,\n\t\t\t\t\t\tsignal\n\t\t\t\t\t})', `start: (signal) => {
 						this.assertPreviewCreation(ancestry.ancestors, signal);
 						return start({ ...request, cwd, signal });

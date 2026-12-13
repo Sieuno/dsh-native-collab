@@ -1,46 +1,11 @@
 import { createHash } from 'node:crypto'
-import { spawnSync } from 'node:child_process'
 import { cp, glob, lstat, mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
-import { basename, dirname, join, resolve, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
-import { buildPreview } from '../compat/subagent-model-preview/build.mjs'
-import { HOST_PACKAGE, HOST_TARGET } from '../compat/subagent-model-preview/patch-host.mjs'
-import { PREVIEW_CLIENT_PACKAGE } from '../compat/subagent-model-preview/patch-client.mjs'
 import { validatePackage } from './native-package.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-const overlays = [HOST_PACKAGE, PREVIEW_CLIENT_PACKAGE]
-const overlayPatch = 'rc5-model-preview.patch.yml'
-const inputs = [
-  ['dsh-subagent', 'ZuQK0hMB23fimxN+fmpzn4XE6cKYU2QxALxD08bCXNm9ZUooE+ohrr/DBfa3aEuEFQ4rlVDhLoMLyLRHMScYuA=='],
-  ['dsh-client-ui-model-selection', 'DxJvcYU/ZZ/wPhyN7oOmsovj4AXMTxMDy7L5PlGZTcaMSPy0cO4UaPMUAxyEdKJAng0/7gt702Pc3Lb31HlX7A=='],
-]
-
-function unpack(file, to) {
-  // Input bytes are first checked against the pinned registry integrity.
-  const result = spawnSync(process.platform === 'win32' ? 'tar.exe' : 'tar', ['-xzf', file, '-C', to], { stdio: 'inherit' })
-  if (result.error) throw result.error
-  if (result.status !== 0) throw new Error(`Failed to extract pinned npm input: ${basename(file)}`)
-}
-
-async function prepareInput(work, [name, digest], offlineInputDir) {
-  const filename = `${name}-${HOST_TARGET}.tgz`
-  const url = `https://registry.npmjs.org/@deepseek-ai/${name}/-/${filename}`
-  let bytes
-  if (offlineInputDir) bytes = await readFile(join(offlineInputDir, filename))
-  else {
-    const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(30_000) })
-    if (!response.ok) throw new Error(`Cannot download ${name}@${HOST_TARGET}: HTTP ${response.status}`)
-    bytes = Buffer.from(await response.arrayBuffer())
-  }
-  if (createHash('sha512').update(bytes).digest('base64') !== digest) throw new Error(`Wrong npm integrity for ${name}@${HOST_TARGET}`)
-  const archive = join(work, filename), directory = join(work, name)
-  await writeFile(archive, bytes, { flag: 'wx' })
-  await mkdir(directory)
-  unpack(archive, directory)
-  return join(directory, 'package')
-}
 
 /** Fixed ustar metadata and sorted regular files; no host paths, symlinks or timestamps. */
 export async function archivePackage(directory) {
@@ -77,8 +42,8 @@ export async function archivePackage(directory) {
   return gzipSync(Buffer.concat([...blocks, Buffer.alloc(1024)]), { level: 9 })
 }
 
-export async function packRelease(outputDir, offlineInputDir) {
-  if (resolve('.') !== resolve(root)) throw new Error('Run the combined release packer from the repository root')
+export async function packRelease(outputDir) {
+  if (resolve('.') !== resolve(root)) throw new Error('Run the release packer from the repository root')
   await validatePackage()
   const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
   if (manifest.name !== '@sieuno/dsh-native-collab' || !/^\d+\.\d+\.\d+$/.test(manifest.version)) throw new Error('Expected a stable release manifest')
@@ -86,8 +51,6 @@ export async function packRelease(outputDir, offlineInputDir) {
   await mkdir(outputDir) // Never overwrite an earlier package or its evidence.
   await mkdir(work)
   await mkdir(stage)
-  const [hostDir, clientDir] = await Promise.all(inputs.map(input => prepareInput(work, input, offlineInputDir)))
-  const { hostPackage, clientPackage, bundlePackage } = await buildPreview({ hostDir, clientDir, out: join(work, 'overlay') })
   for (const pattern of manifest.files) {
     let count = 0
     for await (const file of glob(pattern, { cwd: root })) {
@@ -99,20 +62,9 @@ export async function packRelease(outputDir, offlineInputDir) {
     }
     if (!count) throw new Error(`Empty publish whitelist pattern: ${pattern}`)
   }
-  for (const [index, source] of [hostPackage, clientPackage].entries()) {
-    const destination = join(stage, 'node_modules', ...overlays[index].split('/'))
-    await mkdir(dirname(destination), { recursive: true })
-    await cp(source, destination, { recursive: true, force: false, errorOnExist: true })
-  }
-  await cp(join(bundlePackage, 'cordis.patch.yml'), join(stage, overlayPatch), { force: false, errorOnExist: true })
   delete manifest.private
   delete manifest.scripts
   delete manifest.devDependencies
-  manifest.dsh.bundle.patch = ['./cordis.patch.yml', `./${overlayPatch}`]
-  manifest.files.push(overlayPatch)
-  manifest.exports[`./${overlayPatch}`] = `./${overlayPatch}`
-  manifest.dependencies = Object.fromEntries(overlays.map(name => [name, '0.0.0']))
-  manifest.bundledDependencies = overlays
   await writeFile(join(stage, 'package.json'), JSON.stringify(manifest, null, 2) + '\n', { flag: 'wx' })
   const artifact = join(outputDir, `sieuno-dsh-native-collab-${manifest.version}.tgz`)
   const bytes = await archivePackage(stage)
@@ -121,8 +73,8 @@ export async function packRelease(outputDir, offlineInputDir) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [out, inputsDir, ...extra] = process.argv.slice(2)
-  if (!out || extra.length) throw new Error('Usage: node scripts/pack-rc5-release.mjs <new-output-dir> [trusted-npm-tarball-input-dir]')
+  const [out, ...extra] = process.argv.slice(2)
+  if (!out || extra.length) throw new Error('Usage: node scripts/pack-release.mjs <new-output-dir>')
   if (resolve(out) === resolve(root) || resolve(out).startsWith(resolve(root, '.git') + sep)) throw new Error('Unsafe output path')
-  console.log(JSON.stringify(await packRelease(resolve(out), inputsDir && resolve(inputsDir))))
+  console.log(JSON.stringify(await packRelease(resolve(out))))
 }

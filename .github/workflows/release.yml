@@ -38,8 +38,8 @@ jobs:
       - run: npm run validate:package
       - name: 生成 TGZ 和发布说明
         run: |
-          node scripts/pack-rc5-release.mjs release-assets
-          node --test tests/rc5-release.test.mjs
+          node scripts/pack-release.mjs release-assets
+          node --test tests/release.test.mjs
           node --input-type=module -e '
           import fs from "node:fs";
           const p = JSON.parse(fs.readFileSync("package.json", "utf8"));

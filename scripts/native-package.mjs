@@ -4,12 +4,12 @@ import { resolve } from 'node:path'
 
 export async function validatePackage() {
   const pkg = JSON.parse(await readFile('package.json', 'utf8'))
-  const peers = ['cordis','schemastery', ...['agent','atomic-write','home-paths','llm','session','session-projection','session-query','subagent','tool-subagent','tool-subagent-control','system-prompt','tools','typert-protocol','settings'].map(name => `dsh-${name}`)].map(name => `@deepseek-ai/${name}`)
+  const peers = ['cordis','schemastery', ...['agent','atomic-write','home-paths','llm','session','session-query','subagent','tool-subagent','tool-subagent-control','system-prompt','tools','typert-protocol'].map(name => `dsh-${name}`)].map(name => `@deepseek-ai/${name}`)
   if (JSON.stringify(Object.keys(pkg.peerDependencies).sort()) !== JSON.stringify(peers.sort())) throw new Error('Required host peer inventory differs')
   const files = ['dist/native/*.js','dist/client.js','locale/*.json','locale/settings.*.md','icons/subagent.svg','cordis.patch.yml','README.md','README.en.md','LICENSE','UPSTREAM.md','THIRD_PARTY_NOTICES.md','CHANGELOG.md','CONTRIBUTING.md','TESTING.md','docs/INSTALL*.md','docs/FAQ*.md']
   if (JSON.stringify([...pkg.files].sort()) !== JSON.stringify(files.sort())) throw new Error('Publish whitelist differs')
-  if (pkg.engines.dsh !== '=0.2.2-rc.5' || pkg.engines.node !== '>=24.9.0') throw new Error('Unsupported host declarations')
-  if (pkg.private !== true) throw new Error('Source manifest must remain private: publish only the combined release TGZ')
+  if (pkg.engines.dsh !== '=0.3.0-rc.1' || pkg.engines.node !== '^24.22.3 || >=26.13.1') throw new Error('Unsupported host declarations')
+  if (pkg.private !== true) throw new Error('Source manifest must remain private: publish only the release TGZ')
   if (pkg.dependencies && Object.keys(pkg.dependencies).length) throw new Error('The extension must not ship host dependencies')
   if (pkg.bundledDependencies || pkg.bundleDependencies) throw new Error('Bundled dependencies are forbidden')
   for (const [name, version] of Object.entries(pkg.peerDependencies)) {

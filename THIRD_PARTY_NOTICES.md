@@ -2,9 +2,9 @@
 
 ## DeepSeek Harness、Cordis 与 Schemastery
 
-本项目源自 DeepSeek Harness 的社区派生项目，保留 MIT 许可和既有 DeepSeek 版权。联合安装包包含两份从官方 MIT 发布物改编的组件，分别位于包内的 `node_modules/@sieuno/dsh-subagent-model-preview` 和 `node_modules/@sieuno/dsh-client-ui-model-selection-preview`。它们来源于 `@deepseek-ai/dsh-subagent@0.2.2-rc.5` 和 `@deepseek-ai/dsh-client-ui-model-selection@0.2.2-rc.5`，各目录均保留上游 `LICENSE` 和版权声明。
+本项目是 DeepSeek Harness 的社区扩展，保留 MIT 许可和既有 DeepSeek 版权。发布包不复制或改编 DSH Host、Client 或其官方组件；这些运行时及协作服务由宿主提供。
 
-其余官方工具、Cordis 和 DSH 核心依赖仍由宿主提供；不将整个宿主运行时复制到安装包。历史来源与文件头可从 Git 历史查阅。
+子会话手动选模和子代理最大并发、深度设置均由官方宿主提供。插件通过宿主扩展点做实例级准入控制，不覆盖官方工具、并发或深度配置。其他官方工具、Cordis 和 DSH 核心依赖同样由宿主提供。历史来源与文件头可从 Git 历史查阅。
 
 ## 开发依赖
 

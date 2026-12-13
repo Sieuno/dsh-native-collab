@@ -1,52 +1,27 @@
-# 安装与升级指南
+# 安装与升级
 
-### 版本与环境要求
-- **DeepSeek Harness**：仅 `0.2.2-rc.5`
-- **Node.js**：`≥ 24.9.0`
-- **旧版宿主**：`rc.2` 至 `rc.4` 请使用 [GitHub 上的插件 `0.4.2`](https://github.com/Sieuno/dsh-native-collab/releases/tag/v0.4.2)，或从 npm 明确指定 `@sieuno/dsh-native-collab@0.4.2`；更早的版本请参阅 `0.3.5` 的兼容说明。
+插件 `0.5.0` 适用于 DeepSeek Harness `0.3.0-rc.1`。使用 `0.2.2-rc.5` 请安装 `0.4.3`，使用 `0.2.2-rc.2` 至 `rc.4` 请安装 `0.4.2`。
 
----
+## 安装插件
 
-### 安装步骤
+[下载 0.5.0 安装包](https://github.com/Sieuno/dsh-native-collab/releases/download/v0.5.0/sieuno-dsh-native-collab-0.5.0.tgz)。Windows、macOS 和 Linux 使用同一个 TGZ，无需解压。将下面的路径换成下载位置，`web` 换成你使用的 Profile 名称。
 
-#### 1. 安装插件
-- **从 GitHub Release 下载 TGZ 安装**：
-  ```sh
-  dsh plugin --profile <您的Profile名称> add /path/to/sieuno-dsh-native-collab-0.4.3.tgz
-  ```
-- **npm 已同步后，也可按版本安装**：
-  ```sh
-  dsh plugin --profile <您的Profile名称> add @sieuno/dsh-native-collab@0.4.3
-  ```
+```sh
+dsh plugin --profile web add /path/to/sieuno-dsh-native-collab-0.5.0.tgz
+```
 
-一个 TGZ 即包含会话新建限制和子会话选模，无需另外安装预览包。
+也可以在 npm 同步后安装指定版本：
 
-#### 2. 重启 DSH
-安装、启用或禁用插件后，请**完全退出并重启该 Profile 的 DSH 实例**。在浏览器中刷新网页不会重新加载插件后台服务。
+```sh
+dsh plugin --profile web add @sieuno/dsh-native-collab@0.5.0
+```
 
-如需停用插件，请直接关闭插件包的总开关并重启 Profile，不要仅在“包含的组件”中单独停用子模块。
+从旧版升级时，如果手动配置了 `modelSource: conversation` 或 `modelSource: settings`，请改为 `modelSource: native`。安装完成后，完全退出并重启同一 Profile。
 
-#### 3. 配置与使用
-重启后，进入「插件 → 已安装」，打开本插件的详情页，可设置「子代理模型来源」、「自动唤醒消息上限」与「禁用 Agent 等待工具」。模型来源默认选择「官方默认策略」。修改后自动保存，并对后续工具调用生效。会话顶栏的「子代理」按钮直接显示新建状态。点击可修改当前会话的限制，重启 DSH 后仍会保留。
+## 开始使用
 
-在本地可续跑子会话的原生输入区，点原有模型选择器或使用 `/model` 即可手动切换。一次性及外部子会话不增加入口。
+- 在「插件 → 已安装」打开本插件，选择子代理模型来源、调整自动唤醒消息上限或禁用等待工具。设置会自动保存。
+- 只想让当前 Agent 自己完成任务？点击会话顶栏的「子代理」，开启「禁止新建子代理」。重启后仍然生效。
+- 要更改默认子模型、并发数或递归深度，请打开 DSH 自带的子代理设置。
 
-> [!NOTE]
-> 子代理的最大深度、并发数量、Team 模式及任务看板均直接使用官方原生入口，无需在扩展中重复配置。
-
----
-
-## 从旧版本（0.3.5 及更早版本）升级
-
-旧版插件通过替换官方协作服务实现功能，而新版全面重构为**基于官方核心的原生增量扩展**。为了保障平稳过渡，请参考以下升级建议：
-
-1. **备份数据**：升级前请先备份您的 Profile 配置目录与重要会话数据。
-2. **推荐在独立测试 Profile 中体验**：建议先在一个新的 Profile 中新建会话进行体验与验证。
-3. **旧 Profile 升级步骤**：
-   - 先在旧 Profile 中**停用旧版插件**，然后**完全重启 DSH**；
-   - 验证官方原生子代理与协作功能可正常使用；
-   - 安装新版插件（或本地 .tgz 包），再次重启 DSH 即可。
-4. **历史数据注意事项**：
-   - 旧版本中通过“身份互转”写入的自定义团队历史数据无法自动迁移到官方原生树中，建议在升级后创建新会话开展协作；
-   - 新架构已移除旧的独立导出（如 `/subagent`、`/agent-team`、`/tool-*` 等）；
-   - 若升级或卸载后遇到 DSH 启动异常，通常是旧版配置覆盖未完全清除，请参考 [常见问题 (FAQ)](FAQ.md) 进行排查与清理。
+更多用法见[常见问题](FAQ.md)。

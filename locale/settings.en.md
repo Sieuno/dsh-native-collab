@@ -1,15 +1,14 @@
 # Native Collaboration Extensions
 
-This plugin provides subagent model-source selection, a shared automatic message allowance, optional wait-tool control, per-session creation limits, and improved delegation prompts.
+This plugin provides a native subagent model-authorization policy, a shared automatic message allowance, optional wait-tool control, per-session creation limits, and improved delegation prompts.
 
 ### Configuration & Applying Changes
 Changes save automatically and apply to subsequent calls. The message limit saves only after a valid number is entered.
 
 ### Subagent Model Source
 
-- **Official default policy** (default): Use the current session's child-model authorization.
-- **Current child-model settings**: Read the available child models from DSH settings on each selection.
-- **All registered model providers**: Choose models from all currently configured providers.
+- **Official native policy (`native`, default)**: Follow live official session authorization. If official child-model authorization is disabled, explicit parent-model routes are allowed; an unspecified model follows the official default.
+- **All registered model providers (`all`)**: Allow every registered provider; the official adapter still validates each route.
 
 Applies only to new subagents. Forked sessions retain their existing model inheritance rules.
 

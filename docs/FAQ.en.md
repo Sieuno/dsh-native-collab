@@ -1,11 +1,5 @@
 # Frequently Asked Questions (FAQ)
 
-## Why are the custom Team panel and "identity conversion" gone?
-
-DSH `0.2.2-rc.2` unified Teams with Subagents. All team members are now managed natively within the Subagent tree, complete with built-in member discovery, task boards, and session Team mode.
-
-Instead of replacing or duplicating these official services, this plugin embraces the official native infrastructure. The old identity-conversion mechanism is replaced by the official member model. The plugin provides model-source selection, an automatic message allowance to prevent loops, wait-tool control, per-session creation limits, and improved delegation prompts.
-
 ## How are settings saved?
 
 Go to **Plugins → Installed** and open this plugin's detail page to access the settings form (featuring "Subagent model source", "Automatic wake message limit", and "Disable the agent wait tool").
@@ -31,15 +25,13 @@ In practice, DSH already provides built-in automatic task completion notificatio
 
 Enabling "Disable the agent wait tool" hides `wait_agent` from the agent and guides it via system prompts to end its turn naturally after delegating tasks. This prevents busy-waiting and reduces token usage (disabled by default; enable as needed).
 
-## Where did the direct-child communication toggles go?
+## What is the difference between model sources `native` and `all`?
 
-The toggles restricting communication to running or idle direct children have been removed.
+`native` (the default) follows live official session authorization. If official child-model authorization is disabled, an explicit parent-model route is still allowed; an unspecified model follows the official default. `all` allows explicit routes through every registered provider, while the official adapter still validates each route. Both modes affect only newly created subagents; ordinary conversation forks keep the official inheritance rules.
 
-Messaging between agents in the collaboration tree now fully adheres to standard native behavior, eliminating redundant barriers that could block legitimate workflows. Any leftover legacy switches in saved configurations are safely ignored and will not prevent message delivery.
+## How do I manually change the model in a child session?
 
-## What does "Official default policy" mean for model sources?
-
-Subagents use DSH's official session model authorization. Model selection and session-forking inheritance remain available. This is also the plugin's default choice.
+In a local continuable child session, use the original model picker in the composer or enter `/model`. This is handled by the official host and changes only that child session, not its parent or global defaults. A model step already prepared is not interrupted; the new selection applies to the next step. One-shot and external child sessions do not get this entry.
 
 ## Will reaching the automatic message allowance terminate the Agent?
 
@@ -50,12 +42,6 @@ When the allowance is exhausted, only that specific automated message is rejecte
 - Subagents reporting task results to their direct parent (with `task_result: true`) **do not consume allowance**.
 - Official native task completion notifications are exempt from this limit.
 - Failed message sends automatically refund reserved allowance.
-
-## Why is model-side `queue` delivery no longer offered?
-
-The plugin reuses official `send_message` steer delivery: working targets receive messages at step boundaries, and idle targets can start a turn. It does not forcibly interrupt an in-flight model request or tool call.
-
-The former `queue` option queued a message for a later turn; it did not force an interruption. This plugin chose to remove model-side `delivery` selection. Official user-side delivery still supports queuing, so this is not an upstream removal of `queue`. Passing the old `delivery` argument to the adapted model tool returns an error.
 
 ## Can a child Agent wake its parent?
 

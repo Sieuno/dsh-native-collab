@@ -141,7 +141,9 @@ export class CreationPolicy {
     if (live) return live.session.header
     const query = this.ctx.get('sessionQuery')
     if (!query) throw new Error('Subagent creation controls require Session Query')
-    return query.inspectSession(id, session => session.header, signal)
+    const observation = await query.observeSession(id, { signal, projectionMode: 'none' })
+    try { return observation.header }
+    finally { observation[Symbol.dispose]() }
   }
 
   private async lineage(header: SessionHeader, signal?: AbortSignal): Promise<readonly SessionId[]> {

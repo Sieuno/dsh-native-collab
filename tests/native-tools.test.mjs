@@ -1,6 +1,5 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Session } from '@deepseek-ai/dsh-session'
 import * as Delegation from '@deepseek-ai/dsh-tool-subagent'
 import { fixture, text } from './native-fixture.mjs'
 const task = model => ({ description: 'Review one module', prompt: 'Review it', provider: 'mock', model })
@@ -34,14 +33,14 @@ test('user-only creation policy inherits down a subtree, but never blocks reuse 
   const create = { description: 'Review one module', prompt: 'Review it' }
   await f.ctx.plugin(Delegation, { provider: 'spawn', toolName: 'delegate_review' })
   const cold = f.child.session
-  const grandchild = { id: 'grandchild', options: f.parent.options, session: Session.create('grandchild', undefined, {
+  const grandchild = { model: f.parent.model, id: 'grandchild', options: f.parent.options, session: f.sessionOf('grandchild', {
     ...cold.header, id: 'grandchild', parentSession: 'child',
   }) }
   f.agents.set(grandchild.id, grandchild)
   f.agents.delete('child')
-  await f.ctx.plugin(ctx => ctx.provide('sessionQuery', { async inspectSession(id, read) {
+  await f.ctx.plugin(ctx => ctx.provide('sessionQuery', { async observeSession(id) {
     assert.equal(id, 'child')
-    return read(cold)
+    return { header: cold.header, [Symbol.dispose]() {} }
   } }))
   assert.deepEqual(await owner.setCreationPolicy('child', true, signal), { blocked: true, inherited: false })
   assert.deepEqual(await owner.readCreationPolicy('grandchild', signal), { blocked: false, inherited: true })
@@ -68,7 +67,7 @@ test('user-only creation policy inherits down a subtree, but never blocks reuse 
   assert.equal((await f.call('send_message', { agent: 'peer', message: 'Keep working on the existing task' })).isError, false)
   const listed = await f.call('list_agents', {})
   assert.equal(listed.isError, false, text(listed))
-  const fork = { ...f.parent, id: 'fork', session: Session.create('fork', undefined, {
+  const fork = { ...f.parent, id: 'fork', session: f.sessionOf('fork', {
     ...f.parent.session.header, id: 'fork', parentSession: 'lead',
   }) }
   f.agents.set(fork.id, fork)
@@ -97,21 +96,11 @@ test('a user can block creation while the official tool is validating its model 
   assert.equal(f.starts.length, 0)
 })
 
-test('conversation source preserves the native snapshot and adapter preflight', async t => {
-  const f = await using(t, { modelSource: 'conversation' })
-  f.parent.session.append('subagent/model-selection-policy', { allowedModels: [{ provider: 'mock', model: 'saved' }] })
-  assert.equal((await f.call('subagent', task('saved'))).isError, false)
-  const denied = await f.call('subagent', task('a'))
-  assert.equal(denied.isError, true); assert.match(text(denied), /not allowed for this Session/)
-  assert.deepEqual(f.preflights.map(route => route.model), ['saved'])
-})
-
-test('settings source reads current allowlist per call without editing session policy', async t => {
-  const f = await using(t, { modelSource: 'settings' })
-  f.parent.session.append('subagent/model-selection-policy', { allowedModels: [{ provider: 'mock', model: 'saved' }] })
+test('native mode reads current settings without editing history', async t => {
+  const f = await using(t)
   const before = f.parent.session.snapshotEvents()
   assert.equal((await f.call('subagent', task('a'))).isError, false)
-  f.state.settings.allowedModels = [{ provider: 'mock', model: 'b' }]
+  await f.setRoutes({ allowedModels: [{ provider: 'mock', model: 'b' }] })
   assert.equal((await f.call('subagent', task('a'))).isError, true)
   assert.equal((await f.call('subagent', task('b'))).isError, false)
   assert.deepEqual(f.parent.session.snapshotEvents(), before)
@@ -119,14 +108,15 @@ test('settings source reads current allowlist per call without editing session p
   assert.match(text(discovered), /mock\/b/); assert.doesNotMatch(text(discovered), /mock\/a/)
 })
 
-test('disabled or malformed current settings never fall back to historical authorization', async t => {
-  const f = await using(t, { modelSource: 'settings' })
-  f.parent.session.append('subagent/model-selection-policy', { allowedModels: [{ provider: 'mock', model: 'a' }] })
-  f.state.settings.enabled = false
+test('native disabled allows only explicit parent; implicit default remains independent', async t => {
+  const f = await using(t)
+  await f.setRoutes({ enabled: false })
   assert.equal((await f.call('subagent', task('a'))).isError, true)
-  f.state.settings = { enabled: true, allowedModels: 'broken' }
-  assert.match(text(await f.call('subagent', task('a'))), /unavailable or malformed/)
-  assert.equal(f.starts.length, 0)
+  assert.equal((await f.call('subagent', task('base'))).isError, false)
+  await f.setRoutes({ defaultModel: { provider: 'mock', model: 'implicit' } })
+  await f.update({ modelSource: 'all' })
+  assert.equal((await f.call('subagent', { description: 'Default', prompt: 'Review' })).isError, false)
+  assert.equal(f.starts.at(-1).agentOptions.model, 'implicit')
 })
 
 test('all source accepts an unadvertised exact model but retains official adapter validation', async t => {
@@ -153,19 +143,19 @@ test('native paired-route validation, cancellation, and fork inheritance remain 
 })
 
 test('model source changes are live and do not remount the preference entry', async t => {
-  const f = await using(t, { modelSource: 'conversation' })
+  const f = await using(t, { modelSource: 'native' })
   const uid = f.entry.fiber.uid
   assert.equal((await f.call('subagent', task('b'))).isError, true)
   await f.update({ modelSource: 'all' })
   assert.equal(f.entry.fiber.uid, uid)
   assert.equal((await f.call('subagent', task('b'))).isError, false)
-  await f.update({ modelEnhancement: false })
+  await f.update({ modelSource: 'native' })
   assert.equal((await f.call('subagent', task('b'))).isError, true)
 })
 
 test('parallel model calls keep independent policy scopes', async t => {
   const f = await using(t, { modelSource: 'all' })
-  const other = { ...f.parent, id: 'other', session: Session.create('other') }
+  const other = { ...f.parent, id: 'other', session: f.sessionOf('other') }
   const results = await Promise.all([f.call('subagent', task('left'), f.parent), f.call('subagent', task('right'), other)])
   assert.ok(results.every(result => !result.isError))
   assert.deepEqual(f.starts.map(request => request.agentOptions.model).sort(), ['left', 'right'])
@@ -201,23 +191,6 @@ test('completed-task reports are exempt only on the native direct-parent path', 
   assert.match(text(await f.call('send_message', { agent: 'child', message: 'old api', delivery: 'queue' })), /omit delivery/)
 })
 
-test('retired communication switches leave running and idle children to native messaging', async t => {
-  const f = await using(t, { communicationEnhancement: true, runningChildGuidance: false, completedChildContinuation: false })
-  assert.equal((await f.call('send_message', { agent: 'child', message: 'running' })).isError, false)
-  f.child.status = 'idle'
-  assert.equal((await f.call('send_message', { agent: 'child', message: 'idle' })).isError, false)
-  assert.equal((await f.call('send_message', { agent: 'peer', message: 'peer' }, f.child)).isError, false)
-  const prompt = await f.ctx.systemPrompt.assemble({ agent: f.parent, scope: f.parent })
-  assert.ok(!prompt.sections.some(section => /direct children are disabled/.test(section.text)))
-})
-
-test('delegation guidance is always present even when the retired switch is false', async t => {
-  const f = await using(t, { delegationGuidance: false })
-  const prompt = await f.ctx.systemPrompt.assemble({ agent: f.parent, scope: f.parent })
-  const section = prompt.sections.find(section => section.name === 'native-collab:delegation')
-  assert.match(section.text, /Handle small or tightly coupled tasks directly/)
-})
-
 test('native authorization failures remain failures and do not consume allowance', async t => {
   const f = await using(t, { teamRequestLimit: 1 })
   assert.match(text(await f.call('send_message', { agent: 'other', message: 'forbidden' })), /native unauthorized/)
@@ -226,13 +199,31 @@ test('native authorization failures remain failures and do not consume allowance
 
 test('extension disposal restores official tool bodies, schema, and prompts', async t => {
   const f = await using(t, { modelSource: 'all', teamRequestLimit: 1, disableWaitAgent: true })
-  assert.equal(f.ctx.tools.executable('wait_agent', f.parent), undefined)
+  assert.equal(f.ctx.tools.get('wait_agent', f.parent), undefined)
   await f.entry.fiber.dispose()
   assert.equal(f.ctx.get('subagents'), f.runtime)
-  assert.ok(f.ctx.tools.executable('wait_agent', f.parent))
+  assert.ok(f.ctx.tools.get('wait_agent', f.parent))
   assert.equal(f.ctx.tools.get('send_message').parameters.properties.task_result, undefined)
-  assert.equal((await f.call('subagent', task('a'))).isError, true)
+  assert.equal((await f.call('subagent', task('b'))).isError, true)
   for (let index = 0; index < 3; index++) assert.equal((await f.call('send_message', { agent: 'child', message: 'native' })).isError, false)
   const assembly = await f.ctx.systemPrompt.assemble({ agent: f.parent, scope: f.parent })
-  assert.equal(assembly.sections.some(section => section.name.startsWith('native-collab:')), false)
+  assert.equal(assembly.sections.some(section => section.text && section.name.startsWith('native-collab:')), false)
+})
+
+test('PTC keeps policy guidance and masks waits without hiding messaging', async t => {
+  const f = await fixture({}, { ptc: true })
+  t.after(() => f.dispose())
+  assert.deepEqual(f.ctx.tools.getAll(f.parent).map(tool => tool.name), ['run_code'])
+  const binding = name => f.registry.bindings(f.parent).find(tool => tool.name === name)
+  const previous = binding('wait_agent')
+  assert.ok(previous)
+  await f.update({ disableWaitAgent: true })
+  assert.equal(binding('wait_agent'), undefined)
+  assert.ok(binding('send_message').parameters.properties.task_result)
+  await assert.rejects(previous.execute({}, { agent: f.parent }), /wait_agent is disabled/)
+  const prompt = await f.ctx.systemPrompt.assemble({ agent: f.parent, scope: f.parent })
+  assert.ok(prompt.sections.some(item => item.text.includes('task_result')))
+  assert.ok(prompt.sections.some(item => item.text.includes('Handle small')))
+  await f.update({ disableWaitAgent: false })
+  assert.ok(binding('wait_agent'))
 })

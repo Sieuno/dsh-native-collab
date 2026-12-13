@@ -3,8 +3,12 @@ import Loader from '@deepseek-ai/cordis-plugin-loader'
 import { SystemPrompt } from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
 import Projections from '@deepseek-ai/dsh-session-projection'
-import { Session } from '@deepseek-ai/dsh-session'
-import * as Executor from '@deepseek-ai/dsh-tool-executor-native'
+import { Session } from '@deepseek-ai/dsh-session-store'
+import { SessionDataService, ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import { createScope } from '@deepseek-ai/dsh-scope'
+import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
+import * as Executor from '@deepseek-ai/dsh-tool-registry-native'
+import ModelSettings from '@deepseek-ai/dsh-tool-subagent/model-selection-settings'
 import * as Delegation from '@deepseek-ai/dsh-tool-subagent'
 import * as Control from '@deepseek-ai/dsh-tool-subagent-control'
 import NativeCollab from '../dist/native/index.js'
@@ -27,12 +31,12 @@ export async function withPolicyHome(home, load) {
   }
 }
 
-export async function fixture(config = {}, { startup = false, bundleEnabled = true, policyHome } = {}) {
+export async function fixture(config = {}, { ptc = false, startup = false, bundleEnabled = true, policyHome } = {}) {
   const owned = policyHome ? undefined : await mkdtempDisposable(join(tmpdir(), 'native-collab-fixture-'))
   const ctx = new Context()
   try {
     const home = policyHome ?? owned.path
-    const value = await withPolicyHome(home, () => loadFixture(ctx, config, startup, bundleEnabled))
+    const value = await withPolicyHome(home, () => loadFixture(ctx, config, startup, bundleEnabled, ptc))
     return {
       ...value, update: patch => withPolicyHome(home, () => value.update(patch)),
       async dispose() { try { await ctx.fiber.dispose() } finally { await owned?.remove() } },
@@ -43,21 +47,33 @@ export async function fixture(config = {}, { startup = false, bundleEnabled = tr
   }
 }
 
-async function loadFixture(ctx, config, startup, bundleEnabled) {
+async function loadFixture(ctx, config, startup, bundleEnabled, ptc) {
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(Tools)
-  await ctx.plugin(Executor)
+  let registry
+  if (ptc) await ctx.plugin({ inject: ['tools', 'systemPrompt'], apply(scope) {
+    registry = new PtcToolRegistry(scope, { name: 'run_code', runtime: { language: 'typescript' } })
+    registry.mountRoot()
+  } })
+  else await ctx.plugin(Executor)
+  await ctx.plugin(SessionDataService)
   await ctx.plugin(Projections)
   await ctx.plugin(Loader)
-  const parent = { id: 'lead', session: Session.create('lead'), options: { provider: 'mock', model: 'base' }, status: 'running' }
-  const child = { id: 'child', session: Session.create('child', undefined, { ...parent.session.header, id: 'child', origin: 'subagent', parentSession: 'lead' }), options: { ...parent.options, subagentDepth: 1 }, status: 'running' }
-  const peer = { id: 'peer', session: Session.create('peer', undefined, { ...parent.session.header, id: 'peer', origin: 'subagent', parentSession: 'lead' }), options: child.options, status: 'running' }
-  const unrelated = { id: 'other', session: Session.create('other'), options: parent.options, status: 'running' }
+  const sessionOf = (id, header = { id }) => Session.fromData(new ArraySessionData({ header, events: [], inheritedEventCount: 0 }, ctx.sessionData), { mode: 'create' })
+  const parent = { id: 'lead', session: sessionOf('lead'), options: { provider: 'mock', model: 'base' }, status: 'running' }
+  const child = { id: 'child', session: sessionOf('child', { ...parent.session.header, id: 'child', origin: 'subagent', parentSession: 'lead' }), options: { ...parent.options, subagentDepth: 1 }, status: 'running' }
+  const peer = { id: 'peer', session: sessionOf('peer', { ...parent.session.header, id: 'peer', origin: 'subagent', parentSession: 'lead' }), options: child.options, status: 'running' }
+  const unrelated = { id: 'other', session: sessionOf('other'), options: parent.options, status: 'running' }
   const agents = new Map([parent, child, peer, unrelated].map(agent => [agent.id, agent]))
+  for (const agent of agents.values()) {
+    agent.ctx = createScope(ctx, agent).ctx
+    agent.model = { current: () => agent.options }
+  }
   const starts = [], sends = [], preflights = []
   const state = { settings: { enabled: true, allowedModels: [{ provider: 'mock', model: 'a' }] }, sendFailure: false, invalidModel: false }
-  const providers = ['spawn', 'fork'].map(name => ({ name, capabilities: { agentOptions: true, depthLimit: true }, inheritsParentContext: name === 'fork', prepareContinuable() {} }))
+  const providers = ['spawn', 'fork'].map(name => ({ name, capabilities: { agentOptions: true, depthLimit: true }, inheritsParentContext: name === 'fork', continuable: false }))
   const runtime = {
+    maxActiveSubagents: 8, capacityOf: () => ({ running: 2, limit: 8 }),
     getProvider: name => providers.find(provider => provider.name === name),
     resolveMaxDepth: () => 2,
     namesOf: agent => ({ self: agent === parent ? 'lead' : agent.id, ...agent === parent ? {} : { parent: 'lead' } }),
@@ -87,11 +103,14 @@ async function loadFixture(ctx, config, startup, bundleEnabled) {
     },
   }
   await ctx.plugin(c => {
-    c.provide('agents', { get: id => agents.get(id) })
+    c.provide('agents', { list: () => [...agents.values()], get: id => agents.get(id) })
     c.provide('subagents', runtime)
     c.provide('llm', llm)
-    c.provide('settings', { describe: () => [{ ns: 'subagent-model-selection-settings', value: state.settings }] })
   })
+  ctx.loader.builtins.routes = ModelSettings
+  const settingsId = await ctx.loader.create({ id: 'routes', name: 'cordis:routes', config: state.settings })
+  const settings = ctx.loader.resolve(settingsId)
+  await settings.fiber.await()
   let entry, tool, fork, control
   if (startup) {
     const patch = parse(await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8'), {
@@ -130,7 +149,8 @@ async function loadFixture(ctx, config, startup, bundleEnabled) {
     return batch.results[0].result
   }
   return {
-    ctx, parent, child, peer, unrelated, agents, starts, sends, preflights, state, runtime, entry, tool, fork, control, call,
+    ctx, registry, sessionOf, parent, child, peer, unrelated, agents, starts, sends, preflights, state, runtime, entry, tool, fork, control, call,
+    async setRoutes(patch) { await settings.update({ config: { ...settings.options.config, ...patch } }); await settings.fiber.await() },
     async update(patch) { await entry.update({ config: { ...entry.options.config, ...patch } }); await entry.fiber.await() },
   }
 }

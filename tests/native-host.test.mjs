@@ -1,14 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { LlmAdapter, createUserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import SessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { tmpdir } from 'node:os'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import Tools from '@deepseek-ai/dsh-tools'
-import * as Executor from '@deepseek-ai/dsh-tool-executor-native'
+import * as Executor from '@deepseek-ai/dsh-tool-registry-native'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import * as Persistence from '@deepseek-ai/dsh-session-persistence-jsonl'
@@ -40,16 +42,14 @@ class Query extends SessionQuery {
   searchSessions() { throw new Error('Search is outside this test') }
   searchEvents() { throw new Error('Search is outside this test') }
 }
-async function host(t, { preset = false } = {}) {
-  await mkdir(resolve('.test-artifacts'), { recursive: true })
-  const root = await mkdtemp(resolve('.test-artifacts/native-host-'))
+async function host(t, { preset = false, disableWaitAgent = false } = {}) {
+  const root = await mkdtemp(resolve(tmpdir(), 'native-host-'))
   const ctx = new Context()
   t.after(async () => {
     await ctx.fiber.dispose()
-    const checked = resolve(root)
-    assert.ok(checked.startsWith(resolve('.test-artifacts') + '\\') || checked.startsWith(resolve('.test-artifacts') + '/'))
-    await rm(checked, { recursive: true, force: true })
+    await rm(root, { recursive: true, force: true })
   })
+  await ctx.plugin(SessionDataService)
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
   await ctx.plugin(Projections)
@@ -58,18 +58,22 @@ async function host(t, { preset = false } = {}) {
   await ctx.plugin(Executor)
   await ctx.plugin(AgentRegistry)
   const directories = new WeakMap()
+  const hooks = {}
   await ctx.plugin(c => c.provide('workingDirectory', {
     defaultDirectory: process.cwd(), get: session => directories.get(session) ?? session.header.cwd ?? process.cwd(),
-    ensure: async agent => directories.get(agent.session) ?? agent.session.header.cwd ?? process.cwd(),
+    ensure: async agent => {
+      await hooks.ensure?.()
+      return directories.get(agent.session) ?? agent.session.header.cwd ?? process.cwd()
+    },
     async set(agent, path, signal) { signal?.throwIfAborted(); directories.set(agent.session, path); return path },
   }))
   await ctx.plugin(Persistence, { root })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop)
   await ctx.plugin(Query)
   const runtime = await ctx.plugin(Subagents, { maxDepth: 3, maxActiveSubagents: 3 })
   await ctx.plugin(Spawn, { providerName: 'spawn' })
   await ctx.plugin(Fork, { providerName: 'fork' })
-  await withPolicyHome(resolve(root, 'dsh-home'), () => ctx.plugin(NativeCollab, { modelSource: 'all', teamRequestLimit: 1 }))
+  const plugin = await withPolicyHome(resolve(root, 'dsh-home'), () => ctx.plugin(NativeCollab, { modelSource: 'all', teamRequestLimit: 1, disableWaitAgent }))
   if (preset) {
     await ctx.plugin(Loader)
     ctx.loader.builtins.group = Group
@@ -110,7 +114,7 @@ async function host(t, { preset = false } = {}) {
     t.after(() => { clearTimeout(timer); off() })
     return result.promise
   }
-  return { ctx, parent, call, adapter, completed, runtime }
+  return { ctx, parent, call, adapter, completed, runtime, hooks, plugin }
 }
 
 test('real official runtime owns creation, automatic completion, cold continuation, and limits', async t => {
@@ -127,11 +131,17 @@ test('real official runtime owns creation, automatic completion, cold continuati
   assert.equal(f.ctx.agents.get(childId), undefined)
   assert.ok(f.parent.session.snapshotEvents().some(event => event.type === 'agent/inbox/spliced'
     && event.data.inserted.some(message => message.source.kind === 'subagent-settled')))
+  const selection = { provider: 'mock', model: 'switched' }
+  await f.ctx.subagents.selectModel(childId, selection, { kind: 'user' }, new AbortController().signal)
+  assert.equal(f.ctx.agents.get(childId), undefined, 'maintenance leaves the child cold')
+  const nextRequest = f.adapter.requests.length
   const secondEnd = f.completed()
   const followup = await f.call('send_message', { agent: 'reviewer', message: 'Continue the same review' })
   assert.equal(followup.isError, false, text(followup))
   await secondEnd
   await f.parent.whenIdle()
+  assert.ok(f.adapter.requests.slice(nextRequest).some(request => request.model === 'switched'))
+  assert.equal(f.parent.model.current().model, 'base')
   const blocked = await f.call('send_message', { agent: 'reviewer', message: 'Do not auto-loop' })
   assert.match(text(blocked), /Automatic wake limit reached/)
   f.parent.followup(createUserMessage({ content: [{ type: 'text', text: 'Continue' }], source: { kind: 'user' } }))
@@ -203,4 +213,48 @@ test('official preset composition inherits the extension and native Team task ow
     taskId: task.id, expectedRevision: task.revision, action: 'reassign', owner: child.id,
   })
   assert.equal(assigned.ownerId, child.id)
+})
+
+test('wait is unavailable even when provided by a local preset', async t => {
+  const f = await host(t, { preset: true, disableWaitAgent: true })
+  assert.equal(f.ctx.tools.get('wait_agent', f.parent), undefined)
+  assert.ok(f.ctx.tools.get('send_message', f.parent))
+})
+
+function admissionScenario(f, provider) {
+  const signal = new AbortController().signal
+  const owner = f.ctx.extend({ invocation: { peer: { principal: { kind: 'owner' } } } }).get('collabEnhancements')
+  return {
+    block: () => owner.setCreationPolicy(f.parent.id, true, signal),
+    start: () => f.ctx.subagents.startActivation({
+      provider, parent: f.parent, prompt: [{ type: 'text', text: 'Review' }], name: 'race', label: 'Race', delivery: 'parent', signal,
+    }),
+  }
+}
+
+test('direct local startup rechecks restrictions after async directory resolution and restores on unload', async t => {
+  const f = await host(t)
+  const { block, start } = admissionScenario(f, 'spawn')
+  f.hooks.ensure = block
+  await assert.rejects(start(), /用户已禁止/)
+  assert.equal(f.ctx.subagents.capacityOf(f.parent).running, 0)
+  assert.equal(f.adapter.requests.length, 0)
+  assert.equal(Object.hasOwn(f.ctx.subagents, 'startActivation'), true)
+  await f.plugin.dispose()
+  assert.equal(Object.hasOwn(f.ctx.subagents, 'startActivation'), false)
+})
+
+test('external startup rolls back when blocked before the provider returns', async t => {
+  const f = await host(t)
+  const { block, start } = admissionScenario(f, 'external')
+  let disposed = false
+  f.ctx.subagents.registerProvider({ name: 'external', capabilities: {}, async start() {
+    await block()
+    const { promise: result, resolve } = Promise.withResolvers()
+    return { id: 'external-id', result, async dispose() { disposed = true; resolve({ status: 'cancelled' }) } }
+  } })
+  await assert.rejects(start(), /用户已禁止/)
+  assert.equal(disposed, true)
+  assert.equal(f.ctx.subagents.capacityOf(f.parent).running, 0)
+  assert.deepEqual(await f.ctx.subagents.listDescendants(f.parent.id), [])
 })

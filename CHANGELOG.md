@@ -1,5 +1,27 @@
 # 更新日志
 
+## 0.5.0
+
+### 简体中文
+
+**适用于 DeepSeek Harness `0.3.0-rc.1`。** 仍在使用 `0.2.2-rc.5` 的用户请继续使用 [v0.4.3](https://github.com/Sieuno/dsh-native-collab/releases/tag/v0.4.3)。
+
+- **会话记住「禁止新建子代理」的选择。** 在会话顶栏或空白会话页点击「子代理」即可设置。重启 DSH 后限制仍然有效，已有子代理可以继续工作。
+- **子代理模型来源简化为两种。** 默认跟随 DSH 的最新设置（`native`），也可以开放所有已注册的提供方（`all`）。修改授权后，下一次委派即可使用新设置。
+- **子会话选模改用 DSH 自带功能。** 在可继续的本地子会话中，用输入区的模型选择器或 `/model` 切换模型，不影响父会话。默认子模型、并发数和递归深度统一在 DSH 的子代理设置中调整。
+
+升级提示：如果曾手动配置 `modelSource` 为 `conversation` 或 `settings`，请改为 `native`。安装后请重启同一 Profile。
+
+### English
+
+**Requires DeepSeek Harness `0.3.0-rc.1`.** On `0.2.2-rc.5`, stay on [v0.4.3](https://github.com/Sieuno/dsh-native-collab/releases/tag/v0.4.3).
+
+- **Sessions remember whether new subagents are blocked.** Use **Subagents** in the conversation header or on a blank chat. The setting survives restarts and existing subagents can keep working.
+- **Two model sources.** Follow the latest DSH settings (`native`, the default) or allow all registered providers (`all`). Changes apply to the next delegation.
+- **Use the built-in model picker.** In a local child session you can resume, choose a model in the composer or use `/model` without changing the parent session. Set the default child model, concurrency and depth in DSH’s subagent settings.
+
+Upgrading: replace any manual `conversation` or `settings` value for `modelSource` with `native`. Restart the same Profile after installation.
+
 ## 0.4.3
 
 **仅支持 DeepSeek Harness `0.2.2-rc.5`。** 使用 rc.2–rc.4 的用户请继续使用 GitHub 上的 `0.4.2`。

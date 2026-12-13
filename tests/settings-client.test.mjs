@@ -8,7 +8,7 @@ import vm from 'node:vm'
 import ts from 'typescript'
 import { fixture } from './native-fixture.mjs'
 
-const sdk = createRequire(resolve(process.env.DSH_NATIVE_SDK ?? '.github/sdk/native', 'package.json'))
+const sdk = createRequire(resolve(process.env.DSH_NATIVE_SDK ?? '.github/sdk/rc1', 'package.json'))
 const browserImports = Object.fromEntries(['react', 'react/jsx-runtime', 'react-dom/server', 'clsx'].map(name => [name, pathToFileURL(sdk.resolve(name)).href]))
 // Read the published SDK's actual form implementations without importing its
 // unrelated markdown/highlighter components. CSS is not tested by Node rendering.
@@ -26,7 +26,7 @@ registerHooks({
   },
 })
 const primitivesRoot = dirname(sdk.resolve('@deepseek-ai/dsh-client-ui-primitives/package.json'))
-const source = path => import(pathToFileURL(resolve(primitivesRoot, 'src', path)).href)
+const source = path => import(pathToFileURL(resolve(primitivesRoot, 'src/client', path)).href)
 const primitives = {
   ...(await source('settings-form/form-model.ts')),
   ...(await source('settings-form/fields.tsx')),
@@ -202,8 +202,8 @@ test('bundle settings default to the official model policy and keep the wait too
     assert.match(html, /id="native-collab-teamRequestLimit"/)
     assert.equal((html.match(/role="switch"/g) ?? []).length, 1)
     assert.match(html, /role="switch" aria-checked="false"/)
-    assert.equal((html.match(/<option /g) ?? []).length, 3)
-    assert.match(html, /value="conversation" selected=""/)
+    assert.equal((html.match(/<option /g) ?? []).length, 2)
+    assert.match(html, /value="native" selected=""/)
     assert.doesNotMatch(html, /Automatic \(default|自动（|native-collab-modelEnhancement|native-collab-delegationGuidance|native-collab-communicationEnhancement/)
     assert.match(html, /value="all"/)
     assert.match(html, /value="32"/)
@@ -241,30 +241,27 @@ test('model and limit controls autosave through the native Loader and affect sub
   assert.equal(b.state().teamRequestLimit.text, '32')
 })
 
-test('changing the wait switch immediately revokes prior tool admission and reset restores the default', async t => {
+test('changing the wait switch immediately hides wait_agent and reset restores the default', async t => {
   const b = await bench(t)
-  const { ctx, parent, entry } = b.native
+  const { parent, entry } = b.native
   const uid = entry.fiber.uid
-  const resolveTools = () => ctx.tools.resolve({ agent: parent, modelSelection: parent.options, signal: new AbortController().signal })
-  const before = await resolveTools()
-  t.after(() => before.dispose())
-  assert.ok(ctx.tools.executable('wait_agent', parent, before))
+  const tools = parent.ctx.get('tools')
+  const names = () => tools.getAll(parent).map(tool => tool.name)
+  assert.ok(names().includes('wait_agent'))
+  assert.equal(tools.get('wait_agent', parent)?.name, 'wait_agent')
   b.controls()[2].props.children[0].props.children[1].props.onChange(true)
   assert.equal(b.writes.length, 1)
   await settled()
   assert.equal(entry.fiber.uid, uid)
   assert.equal(entry.options.config.disableWaitAgent, true)
   assert.match(b.markup('en'), /role="switch" aria-checked="true"/)
-  assert.ok(ctx.tools.get('wait_agent', parent))
-  assert.equal(ctx.tools.executable('wait_agent', parent), undefined)
-  assert.equal(ctx.tools.executable('wait_agent', parent, before), undefined)
-  const disabled = await resolveTools()
-  t.after(() => disabled.dispose())
-  assert.ok(!ctx.tools.schemas(parent, disabled).some(tool => tool.name === 'wait_agent'))
-  assert.ok(ctx.tools.executable('send_message', parent, disabled))
+  assert.ok(!names().includes('wait_agent'))
+  assert.equal(tools.get('wait_agent', parent), undefined)
+  assert.ok(names().includes('send_message'))
   b.face.resetField('disableWaitAgent'); await settled()
   assert.match(b.markup('en'), /role="switch" aria-checked="false"/)
-  assert.ok(ctx.tools.executable('wait_agent', parent))
+  assert.ok(names().includes('wait_agent'))
+  assert.equal(tools.get('wait_agent', parent)?.name, 'wait_agent')
 })
 
 test('an invalid limit never writes and does not block another setting', async t => {
@@ -311,22 +308,23 @@ test('a debounced limit does not overwrite a newer document revision or write af
   assert.equal(b.writes.length, 0)
 })
 
-test('legacy model settings display their effective source and a new selection supersedes the retired switch', async t => {
+test('model source offers native authorization and all providers, with native as the reset default', async t => {
   for (const [config, expected] of [
-    [{ modelEnhancement: false, modelSource: 'all' }, 'conversation'],
-    [{ nativeModelSelectionCompatibility: false }, 'settings'],
+    [{}, 'native'],
+    [{ modelSource: 'native' }, 'native'],
     [{ modelSource: 'all' }, 'all'],
   ]) {
     const b = await bench(t, { config })
     assert.equal(b.state().modelSource.text, expected)
     assert.match(b.markup('en'), new RegExp(`value="${expected}" selected=""`))
+    assert.equal((b.markup('en').match(/<option /g) ?? []).length, 2)
     b.controls()[0].props.children[0].props.children[1].props.onChange({ target: { value: 'all' } })
     await settled()
     assert.equal(b.state().modelSource.text, 'all')
     assert.equal(b.state().failed, false)
     assert.equal((await b.native.call('subagent', { description: 'Test', prompt: 'Test', provider: 'mock', model: 'extra' })).isError, false)
     b.face.resetField('modelSource'); await settled()
-    assert.equal(b.state().modelSource.text, 'conversation')
+    assert.equal(b.state().modelSource.text, 'native')
     assert.equal(b.state().modelSource.overridden, false)
     assert.equal(b.native.entry.options.config.modelSource, undefined)
     assert.equal((await b.native.call('subagent', { description: 'Test', prompt: 'Test', provider: 'mock', model: 'extra' })).isError, true)

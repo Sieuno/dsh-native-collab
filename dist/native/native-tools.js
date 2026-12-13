@@ -1,21 +1,17 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { CordisError } from '@deepseek-ai/cordis';
 import { ModelPolicy } from './model-policy.js';
 import { MessagePolicy } from './messages.js';
 import { DELEGATION_GUIDANCE, WAKE_GUIDANCE } from './guidance.js';
 /** Adapt one official plugin scope, never the shared registry, runtime, or Session projection. */
-export function nativeToolContext(ctx, kind, preferences, messages, guidance, waitToolUpdates, onDispose) {
+export function nativeToolContext(ctx, kind, preferences, messages, onDispose) {
     const registry = ctx.tools;
     const models = new ModelPolicy(ctx, preferences);
     const reports = new AsyncLocalStorage();
     const definitions = new Map();
-    let refreshWaitTool;
     let closed = false;
     const waitDisabled = () => !closed && preferences().disableWaitAgent;
     const decorate = (definition) => {
-        if (closed)
-            return;
-        definitions.set(definition, { execute: definition.execute, parameters: definition.parameters, description: definition.description });
+        definitions.set(definition, { execute: definition.execute, parameters: definition.parameters, description: definition.description, guidance: definition.guidance });
         const execute = definition.execute.bind(definition);
         if (kind === 'delegation' && (definition.name === 'subagent' || definition.name === 'list_subagent_models')) {
             definition.execute = (args, exec) => models.run(definition.name, args, exec, () => execute(args, exec));
@@ -49,43 +45,27 @@ export function nativeToolContext(ctx, kind, preferences, messages, guidance, wa
     const tools = new Proxy(registry, {
         get(target, key) {
             if (key === 'register')
-                return (definition, options) => {
+                return (definition) => {
+                    if (closed)
+                        return target.register(definition);
                     decorate(definition);
-                    let off;
-                    let refresh;
-                    if (!closed && kind === 'control' && definition.name === 'wait_agent') {
-                        // Keep the name known to DSH's tool-order and preset validators.
-                        // Outside a model step, DSH dispatches only unconditional tools.
-                        const blockedOptions = { ...options, when: () => false };
-                        let disabled = waitDisabled();
-                        off = target.register(definition, disabled ? blockedOptions : options);
-                        refresh = () => {
-                            const next = waitDisabled();
-                            if (next === disabled)
-                                return;
-                            // A new registration also revokes admission from older model steps.
-                            off();
-                            off = target.register(definition, next ? blockedOptions : options);
-                            disabled = next;
-                        };
-                        refreshWaitTool = refresh;
-                        waitToolUpdates.add(refresh);
-                    }
-                    else {
-                        off = target.register(definition, options);
-                    }
-                    return () => {
-                        if (refresh) {
-                            waitToolUpdates.delete(refresh);
-                            if (refreshWaitTool === refresh)
-                                refreshWaitTool = undefined;
-                        }
-                        off();
-                        const original = definitions.get(definition);
-                        if (original)
-                            Object.assign(definition, original);
-                        definitions.delete(definition);
-                    };
+                    if (definition.name !== 'send_message' && definition.name !== 'list_subagent_models')
+                        return target.register(definition);
+                    // Attach to the actual binding: PTC exposes only run_code at its root.
+                    const control = definition.name === 'send_message';
+                    return target.register(Object.assign(definition, { guidance: {
+                            section: control ? 'native-collab:messages' : 'native-collab:delegation',
+                            order: 'TOOL_SUBAGENT',
+                            text: () => {
+                                if (closed)
+                                    return '';
+                                if (control)
+                                    return WAKE_GUIDANCE;
+                                return preferences().modelSource === 'all'
+                                    ? `${DELEGATION_GUIDANCE} Use list_subagent_models to discover registered providers.`
+                                    : DELEGATION_GUIDANCE;
+                            },
+                        } }));
                 };
             const value = Reflect.get(target, key);
             return typeof value === 'function' ? value.bind(target) : value;
@@ -93,20 +73,7 @@ export function nativeToolContext(ctx, kind, preferences, messages, guidance, wa
     });
     const overrides = { tools };
     if (kind === 'delegation') {
-        const projections = ctx.sessionProjections;
-        overrides.sessionProjections = new Proxy(projections, {
-            get(target, key) {
-                if (key === 'register')
-                    return async (definition) => {
-                        if (definition.key !== 'subagentModelSelectionPolicy')
-                            throw new Error('Unsupported native delegation projection');
-                        const handle = await target.register(definition);
-                        return models.reader(handle);
-                    };
-                const value = Reflect.get(target, key);
-                return typeof value === 'function' ? value.bind(target) : value;
-            },
-        });
+        overrides.get = models.scopedGet();
     }
     else {
         const native = ctx.subagents;
@@ -126,26 +93,10 @@ export function nativeToolContext(ctx, kind, preferences, messages, guidance, wa
     const previous = Object.fromEntries(Object.keys(overrides).map(key => [key, Object.getOwnPropertyDescriptor(ctx, key)]));
     for (const [key, value] of Object.entries(overrides))
         Object.defineProperty(ctx, key, { value, configurable: true });
-    const disposers = [];
-    const dispose = (restoreWaitTool = true) => {
+    const dispose = () => {
         if (closed)
             return;
         closed = true;
-        if (refreshWaitTool) {
-            waitToolUpdates.delete(refreshWaitTool);
-            try {
-                if (restoreWaitTool)
-                    refreshWaitTool();
-            }
-            catch (error) {
-                // A control scope that is unloading removes its own registrations.
-                if (!(error instanceof CordisError) || error.code !== 'INACTIVE_EFFECT')
-                    throw error;
-            }
-            refreshWaitTool = undefined;
-        }
-        for (const off of disposers)
-            off();
         for (const [definition, original] of definitions)
             Object.assign(definition, original);
         definitions.clear();
@@ -158,30 +109,6 @@ export function nativeToolContext(ctx, kind, preferences, messages, guidance, wa
         ctx.emit('tools/change');
         onDispose();
     };
-    ctx.effect(() => () => dispose(false), 'nativeCollab.toolContext()');
-    if (guidance)
-        disposers.push(ctx.systemPrompt.section({
-            name: kind === 'delegation' ? 'native-collab:delegation' : 'native-collab:messages',
-            order: ctx.systemPrompt.getSectionOrder('TOOL_SUBAGENT'),
-            text: ({ scope, toolSet }) => {
-                const settings = preferences();
-                if (kind === 'control') {
-                    if (!registry.get('send_message', scope, toolSet))
-                        return '';
-                    return refreshWaitTool && settings.disableWaitAgent
-                        ? `${WAKE_GUIDANCE}\n\nIf only async subagent results are pending, end this turn with a brief progress update. Resume when a result arrives and collect the required results before giving a final answer.`
-                        : WAKE_GUIDANCE;
-                }
-                const spawn = registry.get('subagent', scope, toolSet);
-                // Native installs fresh and fork separately; contribute this policy only beside the fresh tool.
-                if (!spawn)
-                    return '';
-                return [
-                    DELEGATION_GUIDANCE,
-                    settings.modelSource !== 'conversation'
-                        ? `Subagent model choices use ${settings.modelSource === 'settings' ? 'the current configured child-model allowlist' : 'currently registered LLM providers'}. Query list_subagent_models when selecting an explicit route; model settings can change between calls.` : '',
-                ].filter(Boolean).join('\n\n');
-            },
-        }));
+    ctx.effect(() => dispose, 'nativeCollab.toolContext()');
     return dispose;
 }

@@ -15,16 +15,16 @@ const hostFixture = String.raw`
   try {
     const state = process.argv[1]
     const signal = new AbortController().signal
-    const service = f.ctx.get('collabEnhancements')
+    const policy = f.ctx.get('collabEnhancements').creation
     const owner = f.ctx.extend({ invocation: { peer: { principal: { kind: 'owner' } } } }).get('collabEnhancements')
     const denial = '用户已禁止使用子代理，请按照和用户的约定或询问用户如何派发任务。'
     if (state === 'enable') {
       assert.deepEqual(await owner.setCreationPolicy('lead', true, signal), { blocked: true, inherited: false })
       assert.deepEqual(await owner.setCreationPolicy('child', true, signal), { blocked: true, inherited: true })
     } else if (state === 'restore') {
-      await assert.rejects(service.prepareCreationAllowed(['peer', 'lead'], signal), { message: denial }, 'native startup loads policy before any UI read')
-      assert.throws(() => service.assertCreationAllowed(['peer', 'lead']), { message: denial })
-      await service.prepareCreationAllowed(['other'], signal)
+      await assert.rejects(policy.prepareAdmission(['peer', 'lead'], signal), { message: denial }, 'native startup loads policy before any UI read')
+      assert.throws(() => policy.assertAllowed(['peer', 'lead']), { message: denial })
+      await policy.prepareAdmission(['other'], signal)
       const denied = await f.call('subagent', { description: 'Fixture', prompt: 'Test the restriction' })
       assert.equal(denied.error.message, denial)
       assert.equal(f.starts.length, 0)
@@ -35,8 +35,8 @@ const hostFixture = String.raw`
       assert.equal((await f.call('send_message', { agent: 'peer', message: 'Continue existing work' })).isError, false)
       await owner.setCreationPolicy('lead', false, signal)
     } else {
-      await service.prepareCreationAllowed(['peer', 'lead'], signal)
-      assert.throws(() => service.assertCreationAllowed(['child', 'lead']), { message: denial })
+      await policy.prepareAdmission(['peer', 'lead'], signal)
+      assert.throws(() => policy.assertAllowed(['child', 'lead']), { message: denial })
       assert.deepEqual(await owner.readCreationPolicy('lead', signal), { blocked: false, inherited: false })
       assert.deepEqual(await owner.readCreationPolicy('child', signal), { blocked: true, inherited: false })
     }

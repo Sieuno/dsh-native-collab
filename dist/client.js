@@ -40,12 +40,11 @@ window.__ModuleLoader__.load({
     const namespace = 'dsh-native-collab-ui'
     const locale = 'nativeCollab.settings'
     const fields = ['modelSource', 'teamRequestLimit', 'disableWaitAgent']
-    const legacyModelFields = ['modelEnhancement', 'nativeModelSelectionCompatibility']
     const dictionaries = {
       zh: {
         description: '配置子代理模型来源、共享自动消息额度与等待工具控制，并提供按会话保存的禁止新建子代理开关。',
-        modelSource: '子代理模型来源', modelSourceHint: '默认沿用官方会话模型授权。另可选择每次读取当前子模型设置，或使用所有已注册提供方。仅影响新建子代理，分叉沿用官方继承规则。',
-        conversation: '官方默认策略', settings: '当前子模型设置', all: '所有已注册模型提供方',
+        modelSource: '子代理模型来源', modelSourceHint: 'native（默认）沿用官方实时会话授权；官方关闭子模型授权时，可显式使用父模型路由；未指定模型时沿用官方默认模型。all 允许使用所有已注册提供方。仅影响新建子代理，分叉沿用官方规则。',
+        native: '官方原生策略（默认）', all: '所有已注册模型提供方',
         teamRequestLimit: '自动唤醒消息上限', teamRequestLimitHint: '默认 32 次，整棵协作树共享。用户输入时重置；发送失败退还，官方完成通知与直属父级结果汇报不计入。',
         disableWaitAgent: '禁用 Agent 等待工具', disableWaitAgentHint: '开启后，禁止 Agent 使用 wait_agent 阻塞轮询，派发任务后将正常结束当前轮次，静待官方完成通知自动唤醒。',
         reset: '恢复默认', overridden: '已覆盖', invalidNumber: '请输入大于或等于 1 的安全整数。',
@@ -61,8 +60,8 @@ window.__ModuleLoader__.load({
       },
       en: {
         description: 'Configure subagent model sources, shared automatic message allowance, wait-tool behavior, and per-session creation limits.',
-        modelSource: 'Subagent model source', modelSourceHint: 'Defaults to official session authorization. Alternatively, read current child-model settings on each call or use all registered providers. Applies to new subagents; forks retain official inheritance.',
-        conversation: 'Official default policy', settings: 'Current child-model settings', all: 'All registered model providers',
+        modelSource: 'Subagent model source', modelSourceHint: 'native (default) follows live official session authorization. If official child-model authorization is disabled, an explicit parent-model route is allowed; an unspecified model follows the official default. all allows every registered provider. Applies to new subagents; forks retain official inheritance.',
+        native: 'Official native policy (default)', all: 'All registered model providers',
         teamRequestLimit: 'Automatic wake message limit', teamRequestLimitHint: 'Default: 32, shared across the tree. User input resets it; failed sends are refunded. Official completion notices and direct-parent result reports are exempt.',
         disableWaitAgent: 'Disable the agent wait tool', disableWaitAgentHint: 'Prevents agents from using wait_agent to block the turn; encourages ending the turn so official completion notices wake them automatically.',
         reset: 'Reset to default', overridden: 'Overridden', invalidNumber: 'Enter a safe integer of at least 1.',
@@ -80,12 +79,12 @@ window.__ModuleLoader__.load({
     const limitField = 'teamRequestLimit'
     const limitDebounceMs = 350
     const isLimit = text => /^\d+$/.test(text) && Number.isSafeInteger(Number(text)) && Number(text) >= 1
-    const specs = [...fields, ...legacyModelFields].map(field => ({
+    const specs = fields.map(field => ({
       field,
       format: value => value === undefined ? '' : String(value),
       parse(text) {
         if (text === '') return { kind: 'clear' }
-        if (field === 'modelSource') return ['conversation', 'settings', 'all'].includes(text) ? { kind: 'set', value: text } : undefined
+        if (field === 'modelSource') return ['native', 'all'].includes(text) ? { kind: 'set', value: text } : undefined
         if (field === limitField) return isLimit(text) ? { kind: 'set', value: Number(text) } : undefined
         return text === 'true' || text === 'false' ? { kind: 'set', value: text === 'true' } : undefined
       },
@@ -122,7 +121,7 @@ window.__ModuleLoader__.load({
             h('select', {
               id, value: state[field].text, disabled, onChange: event => props.edit(field, event.target.value),
               style: { padding: '6px 8px', borderRadius: 6, maxWidth: '65%', font: 'inherit', color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-alias-bg-layer-1)', border: '1px solid var(--dsw-alias-border-l4)' },
-            }, ...['conversation', 'settings', 'all'].map(value => h('option', { key: value, value }, t(value))))),
+            }, ...['native', 'all'].map(value => h('option', { key: value, value }, t(value))))),
           h('p', { style: hintStyle }, t(`${field}Hint`)), reset(field))
       })
       const status = !state.writable ? 'readOnly' : state.saving ? 'saving' : state.failed ? 'saveFailed' : null
@@ -260,14 +259,11 @@ window.__ModuleLoader__.load({
         let limitDraft, timer, failed = false, disposed = false
         const project = () => {
           const source = form.field('modelSource')
-          const enabled = form.field('modelEnhancement')
-          const compatibility = form.field('nativeModelSelectionCompatibility')
           const limit = form.field(limitField)
           const draft = limitDraft && { text: limitDraft.text, invalid: !isLimit(limitDraft.text) }
           return { ...form.shell(), failed, teamRequestLimit: { ...limit, ...draft }, disableWaitAgent: form.field('disableWaitAgent'), modelSource: {
             ...source,
-            text: enabled.text === 'false' ? 'conversation' : source.text || (compatibility.text === 'false' ? 'settings' : 'conversation'),
-            overridden: source.overridden || enabled.overridden || compatibility.overridden,
+            text: source.text === 'all' ? 'all' : 'native',
           } }
         }
         const store = form.bind(project)
@@ -306,8 +302,6 @@ window.__ModuleLoader__.load({
             }
             void commit(() => {
               original.edit(field, text)
-              // Saving a chosen mode supersedes the old master switch and fallback.
-              if (field === 'modelSource') for (const legacy of legacyModelFields) original.edit(legacy, 'true')
             })
           },
           resetField(field) {
@@ -315,7 +309,6 @@ window.__ModuleLoader__.load({
             if (field === limitField) limitDraft = undefined
             void commit(() => {
               original.resetField(field)
-              if (field === 'modelSource') for (const legacy of legacyModelFields) original.resetField(legacy)
             })
           },
         }

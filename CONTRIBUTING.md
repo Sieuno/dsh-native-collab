@@ -6,7 +6,7 @@
 
 修改源码后重新生成 dist/native，并按 TESTING.md 验证。提示词以官方为基础，只添加增量功能所需说明；不要保留旧工具名、旧等待语义或重复要求主动发送最终结果。设置由宿主表单负责，字段及说明维护中英文一致。
 
-`0.5.0` 仅支持 DSH `0.3.0-rc.1`，Node.js 需满足 `^24.22.3 || >=26.13.1`；扩大版本范围前重新验证 Loader、Host 与原生客户端。发布前统一版本、锁文件、CHANGELOG、README 和安装文档。源码清单故意标记为 private，避免误从工作目录直接发布基础包。请使用 `.github/sdk/rc1`，并运行 `npm run pack:release -- <全新输出目录>` 构建单一 TGZ；发布包不复制或改编 Host 或 Client 包。
+`0.5.1` 支持 DSH `0.3.0-rc.1`、`0.3.0-rc.2` 和 `0.3.0-rc.3`，Node.js 需满足 `^24.22.3 || >=26.13.1`；扩大版本范围前重新验证 Loader、Host 与原生客户端。发布前统一版本、锁文件、CHANGELOG、README 和安装文档。源码清单故意标记为 private，避免误从工作目录直接发布基础包。请使用 `.github/sdk/rc1`，并运行 `npm run pack:release -- <全新输出目录>` 构建单一 TGZ；发布包不复制或改编 Host 或 Client 包。
 
 发布仍使用 GitHub Release 中经过哈希校验的唯一 TGZ：
 

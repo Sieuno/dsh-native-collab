@@ -37,9 +37,9 @@ test('release contains only the plugin and retains the official subagent and mod
   assert.equal(pkg.name, source.name)
   assert.equal(pkg.version, source.version)
   assert.equal(pkg.private, undefined)
-  assert.equal(pkg.engines.dsh, '=0.3.0-rc.1')
-  for (const peer of ['@deepseek-ai/dsh-atomic-write', '@deepseek-ai/dsh-home-paths']) {
-    assert.equal(pkg.peerDependencies[peer], '=0.3.0-rc.1')
+  assert.equal(pkg.engines.dsh, '=0.3.0-rc.1 || =0.3.0-rc.2 || =0.3.0-rc.3')
+  for (const peer of Object.keys(source.peerDependencies).filter(name => name.startsWith('@deepseek-ai/dsh-'))) {
+    assert.equal(pkg.peerDependencies[peer], '=0.3.0-rc.1 || =0.3.0-rc.2 || =0.3.0-rc.3')
     assert.equal(pkg.peerDependenciesMeta[peer].optional, true)
   }
   assert.match(get('dist/native/creation-policy-store.js').toString(), /writeFileAtomic/)

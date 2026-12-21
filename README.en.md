@@ -10,7 +10,7 @@ This project is an **unofficial community plugin** (neither an official distribu
 
 ## Compatibility
 
-Version `0.5.1` supports **DeepSeek Harness `0.3.0-rc.1`, `0.3.0-rc.2`, and `0.3.0-rc.3`** and requires **Node.js `^24.22.3 || >=26.13.1`**.
+Version `0.5.2` supports **DeepSeek Harness `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3`, and `0.3.0-rc.4`** and requires **Node.js `^24.22.3 || >=26.13.1`**.
 
 - For DSH `0.2.2-rc.5`, use plugin `0.4.3`.
 
@@ -85,13 +85,13 @@ If you want an agent in a specific conversation to handle tasks directly instead
 Install the release archive into the Profile you use:
 
 ```sh
-dsh plugin --profile <profile> add /path/to/sieuno-dsh-native-collab-0.5.1.tgz
+dsh plugin --profile <profile> add /path/to/sieuno-dsh-native-collab-0.5.2.tgz
 ```
 
-After `0.5.1` is available on npm, you can also install that exact version by name:
+After `0.5.2` is available on npm, you can also install that exact version by name:
 
 ```sh
-dsh plugin --profile <profile> add @sieuno/dsh-native-collab@0.5.1
+dsh plugin --profile <profile> add @sieuno/dsh-native-collab@0.5.2
 ```
 
 ### Activation & Workflow

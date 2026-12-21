@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
-const supported = ['0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3']
+const supported = ['0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4']
 export function assertNativeHost(): void {
   const target = require('@deepseek-ai/dsh-subagent/package.json').version
   if (!supported.includes(target)) throw new Error(`Unsupported DSH subagent version: ${target}`)

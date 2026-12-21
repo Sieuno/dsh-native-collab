@@ -6,7 +6,7 @@
 pnpm --dir .github/sdk/rc1 install --frozen-lockfile --ignore-scripts --config.auto-install-peers=true
 ```
 
-`0.5.1` 的 CI 使用精确锁定的 `rc1` SDK。可以用 `DSH_NATIVE_SDK` 指定 rc.1、rc.2 或 rc.3 SDK 的安装位置。
+`0.5.2` 的 CI 使用精确锁定的 `rc1` SDK。可以用 `DSH_NATIVE_SDK` 指定 rc.1、rc.2、rc.3 或 rc.4 SDK 的安装位置。
 
 ```sh
 npm run build

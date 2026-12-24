@@ -20,10 +20,10 @@ test('startup patch preserves official service names, runtime settings, and pres
   const pkg = JSON.parse(await readFile('package.json', 'utf8'))
   assert.equal(pkg.exports['./fallback'], undefined)
 })
-test('CI covers every supported SDK and release waits for the required gates', async () => {
+test('CI covers the oldest and newest RC and the alpha, and release waits for the required gates', async () => {
   const checks = parse(await readFile('.github/workflows/checks.yml','utf8'))
   const release = parse(await readFile('.github/workflows/release.yml','utf8'))
-  assert.deepEqual(checks.jobs.native.strategy.matrix.sdk, ['rc1'])
+  assert.deepEqual(checks.jobs.native.strategy.matrix.sdk, ['rc1', 'rc5', 'alpha1'])
   assert.ok(checks.jobs.native.steps.some(step => step.run === 'node scripts/pack-release.mjs release-assets'))
   assert.ok(checks.jobs.native.steps.some(step => step.run === 'node --test tests/release.test.mjs'))
   assert.ok(release.jobs.release.steps.some(step => step.run?.includes('node scripts/pack-release.mjs release-assets') && step.run.includes('node --test tests/release.test.mjs')))

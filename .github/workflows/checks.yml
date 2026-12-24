@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sdk: [rc1]
+        sdk: [rc1, rc5, alpha1]
         os: [ubuntu-latest, windows-latest]
     env:
       DSH_NATIVE_SDK: .github/sdk/${{ matrix.sdk }}

@@ -2,10 +2,20 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
-const supported = ['0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.4']
+const rcDigest = '08166fa893b8634cc4f1ff4554251aefb8bdd25623ae2479f950c31475745509'
+const supported = new Map([
+  ['0.3.0-rc.1', rcDigest],
+  ['0.3.0-rc.2', rcDigest],
+  ['0.3.0-rc.3', rcDigest],
+  ['0.3.0-rc.4', rcDigest],
+  ['0.3.0-rc.5', rcDigest],
+  ['0.4.0-alpha.1', 'a0d4b954b71408e099d59946f9e64b7520b3b9948d3316018a86e2f11eba037f'],
+])
+
 export function assertNativeHost(): void {
   const target = require('@deepseek-ai/dsh-subagent/package.json').version
-  if (!supported.includes(target)) throw new Error(`Unsupported DSH subagent version: ${target}`)
+  const expected = supported.get(target)
+  if (!expected) throw new Error(`Unsupported DSH subagent version: ${target}`)
   for (const name of ['tool-subagent', 'tool-subagent-control']) {
     const { version } = require(`@deepseek-ai/dsh-${name}/package.json`)
     if (version !== target) throw new Error(`Native collaboration requires DSH ${target}. Found ${name} ${version}.`)
@@ -13,7 +23,7 @@ export function assertNativeHost(): void {
 
   const entry = require.resolve('@deepseek-ai/dsh-subagent')
   const digest = createHash('sha256').update(readFileSync(entry)).digest('hex')
-  if (digest !== '08166fa893b8634cc4f1ff4554251aefb8bdd25623ae2479f950c31475745509') {
+  if (digest !== expected) {
     throw new Error(`Unsupported DSH ${target} subagent implementation: ${digest}`)
   }
 }

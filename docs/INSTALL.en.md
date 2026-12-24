@@ -1,19 +1,19 @@
 # Installation and upgrades
 
-Version `0.5.2` supports DeepSeek Harness `0.3.0-rc.1`, `0.3.0-rc.2`, `0.3.0-rc.3`, and `0.3.0-rc.4`. Use `0.4.3` on `0.2.2-rc.5` or `0.4.2` on `0.2.2-rc.2` through `rc.4`.
+Version `0.5.3` supports DeepSeek Harness `0.3.0-rc.1` through `0.3.0-rc.5` and `0.4.0-alpha.1`. Use `0.4.3` on `0.2.2-rc.5` or `0.4.2` on `0.2.2-rc.2` through `rc.4`.
 
 ## Install
 
-[Download the 0.5.2 archive](https://github.com/Sieuno/dsh-native-collab/releases/download/v0.5.2/sieuno-dsh-native-collab-0.5.2.tgz) for Windows, macOS or Linux. Leave it packed. Replace the sample path with the download location and `web` with your Profile name.
+[Download the 0.5.3 archive](https://github.com/Sieuno/dsh-native-collab/releases/download/v0.5.3/sieuno-dsh-native-collab-0.5.3.tgz) for Windows, macOS or Linux. Leave it packed. Replace the sample path with the download location and `web` with your Profile name.
 
 ```sh
-dsh plugin --profile web add /path/to/sieuno-dsh-native-collab-0.5.2.tgz
+dsh plugin --profile web add /path/to/sieuno-dsh-native-collab-0.5.3.tgz
 ```
 
 Once available on npm, you can also install by version:
 
 ```sh
-dsh plugin --profile web add @sieuno/dsh-native-collab@0.5.2
+dsh plugin --profile web add @sieuno/dsh-native-collab@0.5.3
 ```
 
 If you previously set `modelSource` to `conversation` or `settings`, change it to `native`. Fully quit and restart the same Profile after installation.

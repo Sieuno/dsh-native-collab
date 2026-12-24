@@ -10,7 +10,7 @@
 
 ## 支持的 DSH 版本
 
-`0.5.2` **支持 DeepSeek Harness `0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3` 和 `0.3.0-rc.4`**，运行环境要求 **Node.js `^24.22.3 || >=26.13.1`**。
+`0.5.3` **支持 DeepSeek Harness `0.3.0-rc.1` 至 `0.3.0-rc.5` 以及 `0.4.0-alpha.1`**，运行环境要求 **Node.js `^24.22.3 || >=26.13.1`**。
 
 - DSH `0.2.2-rc.5` 请使用插件 `0.4.3`。
 
@@ -85,13 +85,13 @@
 将发布的 TGZ 安装到当前使用的 Profile：
 
 ```sh
-dsh plugin --profile <profile> add /path/to/sieuno-dsh-native-collab-0.5.2.tgz
+dsh plugin --profile <profile> add /path/to/sieuno-dsh-native-collab-0.5.3.tgz
 ```
 
-`0.5.2` 同步到 npm 后，也可按版本号安装：
+`0.5.3` 同步到 npm 后，也可按版本号安装：
 
 ```sh
-dsh plugin --profile <profile> add @sieuno/dsh-native-collab@0.5.2
+dsh plugin --profile <profile> add @sieuno/dsh-native-collab@0.5.3
 ```
 
 ### 生效与配置流程

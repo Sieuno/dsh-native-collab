@@ -1,5 +1,17 @@
 # 更新日志
 
+## 0.5.4
+
+### 简体中文
+
+- 新增对 DeepSeek Harness `0.4.0-alpha.2`、`0.4.0-alpha.3` 和 `0.4.0-rc.1` 的支持。
+- 继续支持此前的版本，原有设置无需更改。
+
+### English
+
+- Added support for DeepSeek Harness `0.4.0-alpha.2`, `0.4.0-alpha.3`, and `0.4.0-rc.1`.
+- All previously supported versions and existing settings continue to work.
+
 ## 0.5.3
 
 ### 简体中文

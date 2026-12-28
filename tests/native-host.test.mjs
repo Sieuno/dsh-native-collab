@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { createRequire } from 'node:module'
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -26,6 +27,9 @@ import Presets from '@deepseek-ai/dsh-agent-preset-registry'
 import TeamService from '@deepseek-ai/dsh-agent-team'
 import * as TeamTools from '@deepseek-ai/dsh-tool-agent-team'
 import { text, withPolicyHome } from './native-fixture.mjs'
+
+const sdkVersion = createRequire(import.meta.url)('@deepseek-ai/dsh-subagent/package.json').version
+const stepFork = ['0.4.0-alpha.2', '0.4.0-alpha.3', '0.4.0-rc.1'].includes(sdkVersion)
 
 class Adapter extends LlmAdapter {
   requests = []
@@ -61,8 +65,8 @@ async function host(t, { preset = false, disableWaitAgent = false } = {}) {
   const hooks = {}
   await ctx.plugin(c => c.provide('workingDirectory', {
     defaultDirectory: process.cwd(), get: session => directories.get(session) ?? session.header.cwd ?? process.cwd(),
-    ensure: async agent => {
-      await hooks.ensure?.()
+    ensure: async (agent, signal) => {
+      await hooks.ensure?.(signal)
       return directories.get(agent.session) ?? agent.session.header.cwd ?? process.cwd()
     },
     async set(agent, path, signal) { signal?.throwIfAborted(); directories.set(agent.session, path); return path },
@@ -95,13 +99,14 @@ async function host(t, { preset = false, disableWaitAgent = false } = {}) {
   }
   const adapter = new Adapter()
   ctx.llm.registerAdapter(['mock'], adapter)
-  const parent = preset ? (await ctx.agents.create({
+  const parent = (await ctx.agents.create({
     sessionId: 'lead', agentOptions: { provider: 'mock', model: 'base' },
     async setup(agentCtx, agent) {
+      if (!preset) return
       await ctx.agentPresets.mount(agentCtx, 'standard')
       agent.session.append('agent-preset/selected', { agentPreset: 'standard' })
     },
-  })).agent : await ctx.agentLoop.create('lead', { provider: 'mock', model: 'base' })
+  })).agent
   let sequence = 0
   const call = async (name, args) => (await ctx.tools.execute({
     calls: [{ type: 'tool-call', id: `host-call-${++sequence}`, name, arguments: JSON.stringify(args) }],
@@ -226,8 +231,8 @@ function admissionScenario(f, provider) {
   const owner = f.ctx.extend({ invocation: { peer: { principal: { kind: 'owner' } } } }).get('collabEnhancements')
   return {
     block: () => owner.setCreationPolicy(f.parent.id, true, signal),
-    start: () => f.ctx.subagents.startActivation({
-      provider, parent: f.parent, prompt: [{ type: 'text', text: 'Review' }], name: 'race', label: 'Race', delivery: 'parent', signal,
+    start: (name = 'race') => f.ctx.subagents.startActivation({
+      provider, parent: f.parent, prompt: [{ type: 'text', text: 'Review' }], name, label: 'Race', delivery: 'parent', signal,
     }),
   }
 }
@@ -258,3 +263,51 @@ test('external startup rolls back when blocked before the provider returns', asy
   assert.equal(f.ctx.subagents.capacityOf(f.parent).running, 0)
   assert.deepEqual(await f.ctx.subagents.listDescendants(f.parent.id), [])
 })
+
+test('fork respects the host history boundary and rejects blocked retries', async t => {
+  const f = await host(t)
+  const { session } = f.parent
+  session.append('turn/start', { turn: 1 })
+  session.append('step/start', { turn: 1, step: 1 })
+  session.append('step/end', { turn: 1, step: 1 })
+  session.append('step/start', { turn: 1, step: 2 })
+  let inherited
+  f.ctx.on('agent/created', ({ agent }) => {
+    if (agent.session.header.origin !== 'subagent') return
+    inherited = agent.session.snapshotEvents().filter(e => !agent.session.isOwnSeq(e.seq) && e.type.startsWith('step/'))
+      .map(e => [e.type, e.data.step])
+  }, { global: true })
+  const { start, block } = admissionScenario(f, 'fork')
+  const done = f.completed()
+  await start()
+  await done
+  assert.deepEqual(inherited, stepFork ? [['step/start', 1], ['step/end', 1]] : [])
+  await block()
+  await assert.rejects(start('blocked'), /用户已禁止/)
+})
+
+// Only the new manager accepts a set of stopped session IDs.
+if (stepFork) for (const provider of ['spawn', 'external']) {
+  test(`session stop cancels pending ${provider} startup without closing admission`, { timeout: 10000 }, async t => {
+    const f = await host(t)
+    const entered = Promise.withResolvers()
+    const pending = async signal => {
+      entered.resolve()
+      await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
+      signal.throwIfAborted()
+    }
+    if (provider === 'spawn') f.hooks.ensure = pending
+    else f.ctx.subagents.registerProvider({ name: provider, capabilities: {}, start: ({ signal }) => pending(signal) })
+    const creation = admissionScenario(f, provider).start()
+    const cancelled = assert.rejects(creation, { name: 'AbortError' })
+    await Promise.race([entered.promise, creation])
+    await f.ctx.parallel('workspace/session-stop', { sessionIds: [f.parent.id] })
+    await cancelled
+    assert.equal(f.ctx.subagents.capacityOf(f.parent).running, 0)
+    assert.deepEqual(await f.ctx.subagents.listDescendants(f.parent.id), [])
+    delete f.hooks.ensure
+    const done = f.completed()
+    await admissionScenario(f, 'spawn').start()
+    await done
+  })
+}

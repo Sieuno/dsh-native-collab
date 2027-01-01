@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import * as Delegation from '@deepseek-ai/dsh-tool-subagent'
 import { fixture, text } from './native-fixture.mjs'
 const task = model => ({ description: 'Review one module', prompt: 'Review it', provider: 'mock', model })
@@ -107,6 +108,31 @@ test('native mode reads current settings without editing history', async t => {
   const discovered = await f.call('list_subagent_models', { provider: 'mock' })
   assert.match(text(discovered), /mock\/b/); assert.doesNotMatch(text(discovered), /mock\/a/)
 })
+
+const sdkVersion = createRequire(import.meta.url)('@deepseek-ai/dsh-subagent/package.json').version
+if (['0.4.1-alpha.1', '0.4.1-alpha.2'].includes(sdkVersion)) {
+  test('native discovery and execution track the default and the live parent across source changes', async t => {
+    const f = await using(t)
+    const discover = async () => text(await f.call('list_subagent_models', { provider: 'mock' }))
+    const denied = async model => (await f.call('subagent', task(model))).isError
+    f.parent.options.model = 'a'
+    await f.setRoutes({ allowedModels: [], defaultModel: { provider: 'mock', model: 'b' }, allowParentModel: false })
+    assert.doesNotMatch(await discover(), /mock[/]a/)
+    assert.match(await discover(), /mock[/]b/)
+    assert.equal(await denied('b'), false)
+    assert.equal(await denied('a'), true)
+    await f.update({ modelSource: 'all' })
+    assert.equal(await denied('a'), false)
+    await f.update({ modelSource: 'native' })
+    assert.equal(await denied('a'), true)
+    await f.setRoutes({ allowParentModel: true })
+    assert.match(await discover(), /mock[/]a/)
+    assert.equal(await denied('a'), false)
+    f.parent.options.model = 'b'
+    assert.doesNotMatch(await discover(), /mock[/]a/)
+    assert.equal(await denied('a'), true)
+  })
+}
 
 test('native disabled allows only explicit parent; implicit default remains independent', async t => {
   const f = await using(t)

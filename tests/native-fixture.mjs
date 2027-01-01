@@ -48,6 +48,8 @@ export async function fixture(config = {}, { ptc = false, startup = false, bundl
 }
 
 async function loadFixture(ctx, config, startup, bundleEnabled, ptc) {
+  await ctx.plugin(SessionDataService)
+  await ctx.plugin(Projections)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(Tools)
   let registry
@@ -56,8 +58,6 @@ async function loadFixture(ctx, config, startup, bundleEnabled, ptc) {
     registry.mountRoot()
   } })
   else await ctx.plugin(Executor)
-  await ctx.plugin(SessionDataService)
-  await ctx.plugin(Projections)
   await ctx.plugin(Loader)
   const sessionOf = (id, header = { id }) => Session.fromData(new ArraySessionData({ header, events: [], inheritedEventCount: 0 }, ctx.sessionData), { mode: 'create' })
   const parent = { id: 'lead', session: sessionOf('lead'), options: { provider: 'mock', model: 'base' }, status: 'running' }

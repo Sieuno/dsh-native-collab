@@ -6,7 +6,7 @@
 pnpm --dir .github/sdk/rc1 install --frozen-lockfile --ignore-scripts --config.auto-install-peers=true
 ```
 
-`0.5.4` 的 CI 使用精确锁定的 `rc1`、`rc5`、`alpha1` 和 `rc1-04` SDK。将上述命令中的 `rc1` 换成对应目录名即可安装。可以用 `DSH_NATIVE_SDK` 指定 0.3.0-rc.1 至 rc.5、0.4.0-alpha.1 至 alpha.3 或 0.4.0-rc.1 SDK 的安装位置。
+`0.5.5` 的 CI 使用精确锁定的 `rc1`、`rc5`、`alpha1`、`rc1-04`、`rc2-04`、`alpha1-041` 和 `alpha2-041` SDK。将上述命令中的 `rc1` 换成对应目录名即可安装。可以用 `DSH_NATIVE_SDK` 指定 0.3.0-rc.1 至 rc.5、0.4.0-alpha.1 至 alpha.3、0.4.0-rc.1 至 rc.2 或 0.4.1-alpha.1 至 alpha.2 SDK 的安装位置。
 
 ```sh
 npm run build
@@ -30,4 +30,4 @@ node --test tests/release.test.mjs
 - 子会话手动选模由 rc1 官方宿主接管；发布包不含改编 Host 或 Client 包，测试不声称验证真实 GUI 的模型选择器交互。
 - 单一 TGZ 使用文件白名单和归一化归档元数据；包检查比对实际 TGZ 与当前插件运行文件，并确认同一打包环境可重复生成相同字节。包不复制或改编 Host/Client。
 
-CI 在 `0.3.0-rc.1` SDK 的 Linux 和 Windows 上运行。SDK、独立安装、实际 Gateway 和浏览器点击是不同的验收层级；不将其中任一层表述为覆盖商业模型真实 API、所有 GUI 路径或旧身份互转会话迁移。
+CI 在 Linux 和 Windows 上分别运行上述七组 SDK。SDK、独立安装、实际 Gateway 和浏览器点击是不同的验收层级；不将其中任一层表述为覆盖商业模型真实 API、所有 GUI 路径或旧身份互转会话迁移。

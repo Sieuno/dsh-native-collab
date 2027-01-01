@@ -10,7 +10,7 @@
 
 ## 支持的 DSH 版本
 
-`0.5.4` **支持 DeepSeek Harness `0.3.0-rc.1` 至 `0.3.0-rc.5`、`0.4.0-alpha.1` 至 `0.4.0-alpha.3` 以及 `0.4.0-rc.1`**，运行环境要求 **Node.js `^24.22.3 || >=26.13.1`**。
+`0.5.5` **支持 DeepSeek Harness `0.3.0-rc.1` 至 `0.3.0-rc.5`、`0.4.0-alpha.1` 至 `0.4.0-alpha.3`、`0.4.0-rc.1` 至 `0.4.0-rc.2` 以及 `0.4.1-alpha.1` 至 `0.4.1-alpha.2`**，运行环境要求 **Node.js `^24.22.3 || >=26.13.1`**。
 
 - DSH `0.2.2-rc.5` 请使用插件 `0.4.3`。
 
@@ -36,7 +36,7 @@
 
 `subagent` 与 `list_subagent_models` 支持两种模式：
 
-- `native`（默认）：每次读取宿主当前授权列表。关闭子模型选择时，仍可显式指定父模型，不能指定其他模型。
+- `native`（默认）：每次读取宿主当前授权列表。在 DSH `0.4.1-alpha.1` 及以上支持的版本中，默认模型和父模型是否可选也遵循官方设置。关闭子模型选择时，仍可显式指定父模型，不能指定其他模型。
 - `all`：每次使用当前已注册的模型提供方。适配器公布的模型可被列出，未列出的精确模型 ID 仍须通过官方适配器校验才能创建。
 
 未指定模型时，按 DSH 的默认子模型和继承规则处理。分叉子代理仍沿用官方继承规则。
@@ -85,13 +85,13 @@
 将发布的 TGZ 安装到当前使用的 Profile：
 
 ```sh
-dsh plugin --profile <profile> add /path/to/sieuno-dsh-native-collab-0.5.4.tgz
+dsh plugin --profile <profile> add /path/to/sieuno-dsh-native-collab-0.5.5.tgz
 ```
 
-`0.5.4` 同步到 npm 后，也可按版本号安装：
+`0.5.5` 同步到 npm 后，也可按版本号安装：
 
 ```sh
-dsh plugin --profile <profile> add @sieuno/dsh-native-collab@0.5.4
+dsh plugin --profile <profile> add @sieuno/dsh-native-collab@0.5.5
 ```
 
 ### 生效与配置流程

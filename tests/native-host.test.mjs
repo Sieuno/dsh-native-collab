@@ -29,7 +29,7 @@ import * as TeamTools from '@deepseek-ai/dsh-tool-agent-team'
 import { text, withPolicyHome } from './native-fixture.mjs'
 
 const sdkVersion = createRequire(import.meta.url)('@deepseek-ai/dsh-subagent/package.json').version
-const stepFork = ['0.4.0-alpha.2', '0.4.0-alpha.3', '0.4.0-rc.1'].includes(sdkVersion)
+const stepFork = ['0.4.0-alpha.2', '0.4.0-alpha.3', '0.4.0-rc.1', '0.4.0-rc.2', '0.4.1-alpha.1', '0.4.1-alpha.2'].includes(sdkVersion)
 
 class Adapter extends LlmAdapter {
   requests = []
@@ -74,10 +74,16 @@ async function host(t, { preset = false, disableWaitAgent = false } = {}) {
   await ctx.plugin(Persistence, { root })
   await ctx.plugin(AgentLoop)
   await ctx.plugin(Query)
-  const runtime = await ctx.plugin(Subagents, { maxDepth: 3, maxActiveSubagents: 3 })
+  // Awaiting the fiber can yield the service instance; retain the lifecycle handle.
+  const runtime = ctx.plugin(Subagents, { maxDepth: 3, maxActiveSubagents: 3 })
+  await runtime.await()
   await ctx.plugin(Spawn, { providerName: 'spawn' })
   await ctx.plugin(Fork, { providerName: 'fork' })
-  const plugin = await withPolicyHome(resolve(root, 'dsh-home'), () => ctx.plugin(NativeCollab, { modelSource: 'all', teamRequestLimit: 1, disableWaitAgent }))
+  let plugin
+  await withPolicyHome(resolve(root, 'dsh-home'), () => {
+    plugin = ctx.plugin(NativeCollab, { modelSource: 'all', teamRequestLimit: 1, disableWaitAgent })
+    return plugin.await()
+  })
   if (preset) {
     await ctx.plugin(Loader)
     ctx.loader.builtins.group = Group

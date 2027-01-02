@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const rcDigest = '08166fa893b8634cc4f1ff4554251aefb8bdd25623ae2479f950c31475745509';
 const forkStepDigest = 'ded844bd48afdaca9de825de865dcd86271451439ec3d52efa63fdbd71297154';
+const liveFiberDigest = '071904d59b21a65ca9051a9708b1693ef516112e3ec92839872fbab6585af72f';
 const supported = new Map([
     ['0.3.0-rc.1', rcDigest],
     ['0.3.0-rc.2', rcDigest],
@@ -14,6 +15,9 @@ const supported = new Map([
     ['0.4.0-alpha.2', forkStepDigest],
     ['0.4.0-alpha.3', forkStepDigest],
     ['0.4.0-rc.1', forkStepDigest],
+    ['0.4.0-rc.2', forkStepDigest],
+    ['0.4.1-alpha.1', liveFiberDigest],
+    ['0.4.1-alpha.2', liveFiberDigest],
 ]);
 export function assertNativeHost() {
     const target = require('@deepseek-ai/dsh-subagent/package.json').version;

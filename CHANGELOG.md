@@ -1,5 +1,17 @@
 # 更新日志
 
+## 0.5.5
+
+### 简体中文
+
+- 新增对 DeepSeek Harness `0.4.0-rc.2`、`0.4.1-alpha.1` 和 `0.4.1-alpha.2` 的支持，保留此前支持的版本。
+- 使用 `native` 时，默认模型和父模型的授权跟随宿主设置。`all` 模式不变，无需重新配置。
+
+### English
+
+- Added DeepSeek Harness `0.4.0-rc.2`, `0.4.1-alpha.1`, and `0.4.1-alpha.2` to the supported versions.
+- In `native` mode, DSH controls access to the default and parent models. `all` mode is unchanged. No settings migration is required.
+
 ## 0.5.4
 
 ### 简体中文

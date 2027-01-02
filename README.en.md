@@ -10,7 +10,7 @@ This project is an **unofficial community plugin** (neither an official distribu
 
 ## Compatibility
 
-Version `0.5.4` supports **DeepSeek Harness `0.3.0-rc.1` through `0.3.0-rc.5`, `0.4.0-alpha.1` through `0.4.0-alpha.3`, and `0.4.0-rc.1`** and requires **Node.js `^24.22.3 || >=26.13.1`**.
+Version `0.5.5` supports **DeepSeek Harness `0.3.0-rc.1` through `0.3.0-rc.5`, `0.4.0-alpha.1` through `0.4.0-alpha.3`, `0.4.0-rc.1` through `0.4.0-rc.2`, and `0.4.1-alpha.1` through `0.4.1-alpha.2`** and requires **Node.js `^24.22.3 || >=26.13.1`**.
 
 - For DSH `0.2.2-rc.5`, use plugin `0.4.3`.
 
@@ -36,7 +36,7 @@ Native Collab extends the collaboration tools built into DSH.
 
 `subagent` and `list_subagent_models` support two modes:
 
-- `native` (default): Reads the live Host allowlist. When selection is disabled, only the parent route may be explicitly requested.
+- `native` (default): Reads the live Host allowlist. On supported DSH versions starting with `0.4.1-alpha.1`, the Host also determines whether the default and current parent models are available. When selection is disabled, only the parent route may be explicitly requested.
 - `all`: Inspects all currently registered model providers on each call. Models published by adapters are listed; unlisted exact model IDs still require validation by official adapters before creation.
 
 When no model is specified, DSH uses its default child model and inheritance rules. Forks keep their normal behavior.
@@ -85,13 +85,13 @@ If you want an agent in a specific conversation to handle tasks directly instead
 Install the release archive into the Profile you use:
 
 ```sh
-dsh plugin --profile <profile> add /path/to/sieuno-dsh-native-collab-0.5.4.tgz
+dsh plugin --profile <profile> add /path/to/sieuno-dsh-native-collab-0.5.5.tgz
 ```
 
-After `0.5.4` is available on npm, you can also install that exact version by name:
+After `0.5.5` is available on npm, you can also install that exact version by name:
 
 ```sh
-dsh plugin --profile <profile> add @sieuno/dsh-native-collab@0.5.4
+dsh plugin --profile <profile> add @sieuno/dsh-native-collab@0.5.5
 ```
 
 ### Activation & Workflow
